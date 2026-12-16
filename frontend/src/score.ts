@@ -47,7 +47,7 @@ export class Scorer {
   private sum = 0
   private count = 0
 
-  constructor(private moves: Moves, private index: number) {}
+  constructor(private moves: Moves, readonly index: number) {}
 
   add(t: number, pose: Pose | null, aspect: number) {
     const second = Math.floor(t)
@@ -83,5 +83,33 @@ export class Scorer {
     }
     this.second = -1
     this.sum = this.count = 0
+  }
+}
+
+export const DELAYS = Array.from({ length: 31 }, (_, i) => i / 10)
+
+export class DelayFinder {
+  private sums = DELAYS.map(() => 0)
+  private counts = DELAYS.map(() => 0)
+
+  constructor(private moves: Moves) {}
+
+  add(index: number, t: number, pose: Pose | null, aspect: number) {
+    if (!pose) return
+    const { t: times, e, d, aspect: targetAspect, min_visibility } = this.moves
+    DELAYS.forEach((delay, k) => {
+      const i = frameAt(times, t - delay)
+      if (e[index][i]) return
+      const s = similarity(d[index][i], pose, targetAspect, aspect, min_visibility)
+      if (s === null) return
+      this.sums[k] += s
+      this.counts[k]++
+    })
+  }
+
+  best() {
+    if (Math.min(...this.counts) < 300) return null
+    const means = this.sums.map((sum, k) => sum / this.counts[k])
+    return DELAYS[means.indexOf(Math.max(...means))]
   }
 }

@@ -80,4 +80,7 @@ button.start { background: var(--pink); border-color: var(--pink); color: #fff; 
   .game .board { font-size: 0.8rem; min-width: 0; }
 }
 .controls { display: flex; gap: 6px; }
+.delay { display: flex; align-items: center; gap: 6px; background: #000a; padding: 4px 10px; border-radius: 8px; font-size: 0.8rem; }
+.delay span { flex: 1; }
+.delay button { padding: 2px 10px; }
 .controls button { flex: 1; }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { COLORS, drawPose, type Moves, type Pose } from './api'
 import CamView from './CamView'
 import type { Player } from './room'
-import { RATINGS, Scorer, frameAt, type Tally } from './score'
+import { DelayFinder, RATINGS, Scorer, frameAt, type Tally } from './score'
 
 type Props = {
   video: string
@@ -24,6 +24,8 @@ export type Clock = { t: number; playing: boolean; at: number; count: number }
 
 export const COUNTDOWN = 5
 
+const savedDelay = () => Number(localStorage.getItem('tvDelay')) || 0
+
 const clockText = (t: number) => `${Math.floor(Math.max(0, t) / 60)}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`
 
 export default function Game({ video: src, crop, start, end, moves, members, names, host, clock, others, onTallies, onEnd, onRestart }: Props) {
@@ -38,6 +40,11 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
   const [now, setNow] = useState(start)
   const [length, setLength] = useState(0)
   const [tallies, setTallies] = useState(() => scorers.map(s => ({ ...s.tally })))
+  const finder = useMemo(() => new DelayFinder(moves), [moves])
+  const [delay, setDelayState] = useState(savedDelay)
+  const [suggested, setSuggested] = useState<number | null>(null)
+  const lag = useRef(delay)
+  lag.current = delay
   const stop = Math.min(end ?? Infinity, length || Infinity)
 
   const finish = (v: HTMLVideoElement) => {
@@ -64,6 +71,7 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
       setTallies(next)
       onTallies(next)
       setPaused(!!video.current?.paused)
+      setSuggested(finder.best())
     }
     const id = setInterval(share, 250)
     return () => {
@@ -71,7 +79,7 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
       scorers.forEach(s => s.close())
       share()
     }
-  }, [scorers])
+  }, [scorers, finder])
 
   const frame = (poses: (Pose | null)[], aspect: number) => {
     const v = video.current
@@ -85,7 +93,11 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
       if (!playing && !v.paused) v.pause()
       if (Math.abs(v.currentTime - want) > 0.35) v.currentTime = want
     }
-    if (!v.paused && poses !== scored.current) scorers.forEach((s, i) => s.add(v.currentTime, poses[i], aspect))
+    if (!v.paused && poses !== scored.current)
+      scorers.forEach((s, i) => {
+        s.add(v.currentTime - lag.current, poses[i], aspect)
+        finder.add(s.index, v.currentTime, poses[i], aspect)
+      })
     scored.current = poses
     const scale = Math.min(devicePixelRatio, 1.5)
     const w = Math.round(c.clientWidth * scale)
@@ -112,6 +124,12 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
       ctx.fillStyle = COLORS[i]
       ctx.fillText(names[member], pose[0][0] * fw, pose[0][1] * fh - h / 22)
     })
+  }
+
+  const setDelay = (value: number) => {
+    const next = Math.round(Math.min(3, Math.max(0, value)) * 10) / 10
+    localStorage.setItem('tvDelay', String(next))
+    setDelayState(next)
   }
 
   const toggle = () => {
@@ -163,6 +181,13 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
               <b key={tally.marks.length} style={{ color: RATINGS[tally.last]?.color }}>{RATINGS[tally.last]?.name ?? '…'}</b>
             </span>
           ))}
+        </div>
+        <div className="delay">
+          <span>TV delay</span>
+          <button onClick={() => setDelay(delay - 0.1)}>−</button>
+          <b>{delay.toFixed(1)}s</b>
+          <button onClick={() => setDelay(delay + 0.1)}>+</button>
+          {suggested !== null && Math.abs(suggested - delay) >= 0.2 && <button onClick={() => setDelay(suggested)}>Use {suggested.toFixed(1)}s</button>}
         </div>
         {host ? (
           <div className="controls">
