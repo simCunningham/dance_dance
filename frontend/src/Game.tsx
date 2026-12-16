@@ -8,6 +8,7 @@ type Props = {
   video: string
   crop: number[]
   start: number
+  end?: number
   moves: Moves
   members: number[]
   names: string[]
@@ -25,7 +26,7 @@ export const COUNTDOWN = 5
 
 const clockText = (t: number) => `${Math.floor(Math.max(0, t) / 60)}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`
 
-export default function Game({ video: src, crop, start, moves, members, names, host, clock, others, onTallies, onEnd, onRestart }: Props) {
+export default function Game({ video: src, crop, start, end, moves, members, names, host, clock, others, onTallies, onEnd, onRestart }: Props) {
   const video = useRef<HTMLVideoElement>(null)
   const overlay = useRef<HTMLCanvasElement>(null)
   const scorers = useMemo(() => members.map(member => new Scorer(moves, moves.dancers.indexOf(member))), [moves, members])
@@ -35,6 +36,14 @@ export default function Game({ video: src, crop, start, moves, members, names, h
   const [now, setNow] = useState(start)
   const [length, setLength] = useState(0)
   const [tallies, setTallies] = useState(() => scorers.map(s => ({ ...s.tally })))
+  const stop = Math.min(end ?? Infinity, length || Infinity)
+
+  const finish = (v: HTMLVideoElement) => {
+    if (v.currentTime < stop) return false
+    if (!v.paused) v.pause()
+    if (host) onEnd()
+    return true
+  }
 
   useEffect(() => {
     if (!host) return
@@ -65,7 +74,7 @@ export default function Game({ video: src, crop, start, moves, members, names, h
   const frame = (poses: (Pose | null)[], aspect: number) => {
     const v = video.current
     const c = overlay.current
-    if (!v || !c) return
+    if (!v || !c || finish(v)) return
     if (host) Object.assign(clock.current, { t: v.currentTime, playing: !v.paused })
     else {
       const { t, playing, at } = clock.current
@@ -119,12 +128,12 @@ export default function Game({ video: src, crop, start, moves, members, names, h
   return (
     <main className="game">
       <div className="stage" style={{ '--aspect': (moves.aspect * (x1 - x0)) / (y1 - y0) } as React.CSSProperties}>
-        <video ref={video} src={`${src}#t=${start}`} onLoadedMetadata={e => setLength(e.currentTarget.duration)} onTimeUpdate={e => setNow(e.currentTarget.currentTime)} style={{ left: `${(-x0 / (x1 - x0)) * 100}%`, top: `${(-y0 / (y1 - y0)) * 100}%`, width: `${100 / (x1 - x0)}%`, height: `${100 / (y1 - y0)}%` }} muted={muted} playsInline preload="auto" onEnded={() => host && onEnd()} />
+        <video ref={video} src={`${src}#t=${start}`} onLoadedMetadata={e => setLength(e.currentTarget.duration)} onTimeUpdate={e => { setNow(e.currentTarget.currentTime); finish(e.currentTarget) }} style={{ left: `${(-x0 / (x1 - x0)) * 100}%`, top: `${(-y0 / (y1 - y0)) * 100}%`, width: `${100 / (x1 - x0)}%`, height: `${100 / (y1 - y0)}%` }} muted={muted} playsInline preload="auto" onEnded={() => host && onEnd()} />
         <canvas ref={overlay} />
         {length > 0 && (
           <div className="progress">
-            <i style={{ width: `${(Math.max(0, now - start) / (length - start)) * 100}%` }} />
-            <span>{clockText(now - start)} / {clockText(length - start)}</span>
+            <i style={{ width: `${(Math.max(0, now - start) / (stop - start)) * 100}%` }} />
+            <span>{clockText(now - start)} / {clockText(stop - start)}</span>
           </div>
         )}
         {(shown > 0 || paused) && <div className="count">{shown > 0 ? <b key={shown}>{shown}</b> : now > start + 0.1 ? 'Paused' : 'Get ready'}</div>}
