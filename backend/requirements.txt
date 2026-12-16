@@ -10,4 +10,4 @@ torch==2.15.0
 transformers==5.22.2
 ultralytics==8.4.208
 uvicorn==0.54.0
-yt-dlp[default]==2026.10.26
+yt-dlp[default]==2026.12.12

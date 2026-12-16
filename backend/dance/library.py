@@ -77,6 +77,7 @@ def download_youtube(url, song_id):
         "ffmpeg_location": shutil.which("ffmpeg") or imageio_ffmpeg.get_ffmpeg_exe(),
         "merge_output_format": "mp4",
         "noplaylist": True,
+        "http_chunk_size": 10485760,
         "quiet": True,
         "noprogress": True,
         "js_runtimes": {"node": {"path": shutil.which("node")}} if shutil.which("node") else {},
