@@ -1,6 +1,7 @@
 import json
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 import imageio_ffmpeg
@@ -89,12 +90,25 @@ def download_youtube(url, song_id):
     return info
 
 
+def make_game_video(song_id):
+    path = song_dir(song_id)
+    temp = path / "game.part.mp4"
+    subprocess.run(
+        [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-v", "error", "-i", str(path / "video.mp4"), "-vf", "scale=-2:720,fps=30",
+         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-maxrate", "3500k", "-bufsize", "7000k", "-g", "60",
+         "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(temp)],
+        check=True,
+    )
+    temp.rename(path / "game.mp4")
+
+
 def process(song_id):
     path = song_dir(song_id)
     write_song(song_id, status="extracting", progress=0, error=None)
     try:
         song = read_song(song_id)
         stats = extract(path / "video.mp4", dancers=song.get("dancers", 1), on_progress=reporter(song_id), members=song.get("members"), ignore=song.get("ignore", ()))
+        make_game_video(song_id)
         return write_song(song_id, status="ready", progress=1, **stats)
     except Exception as e:
         write_song(song_id, status="failed", error=str(e))

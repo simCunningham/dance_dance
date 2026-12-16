@@ -49,7 +49,8 @@ def song(song_id: str):
 
 @app.get("/songs/{song_id}/video")
 def video(song_id: str):
-    return FileResponse(existing(song_id, "video.mp4"), media_type="video/mp4")
+    game = existing(song_id) / "game.mp4"
+    return FileResponse(game if game.exists() else existing(song_id, "video.mp4"), media_type="video/mp4")
 
 
 @app.get("/songs/{song_id}/choreography")

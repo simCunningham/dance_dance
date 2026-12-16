@@ -32,11 +32,9 @@ export default function CamView({ players, onFrame }: Props) {
     const tick = () => {
       raf = requestAnimationFrame(tick)
       const c = canvas.current
-      if (c && video) {
-        if (tracker && video.currentTime !== last) {
-          last = video.currentTime
-          poses = track(tracker, video, slots)
-        }
+      if (c && video && video.currentTime !== last) {
+        last = video.currentTime
+        if (tracker) poses = track(tracker, video, slots)
         if (c.width !== video.videoWidth) Object.assign(c, { width: video.videoWidth, height: video.videoHeight })
         const ctx = c.getContext('2d')!
         ctx.save()

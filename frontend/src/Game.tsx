@@ -29,6 +29,8 @@ const clockText = (t: number) => `${Math.floor(Math.max(0, t) / 60)}:${String(Ma
 export default function Game({ video: src, crop, start, end, moves, members, names, host, clock, others, onTallies, onEnd, onRestart }: Props) {
   const video = useRef<HTMLVideoElement>(null)
   const overlay = useRef<HTMLCanvasElement>(null)
+  const drawn = useRef(-1)
+  const scored = useRef<(Pose | null)[]>([])
   const scorers = useMemo(() => members.map(member => new Scorer(moves, moves.dancers.indexOf(member))), [moves, members])
   const [count, setCount] = useState(host ? COUNTDOWN : 0)
   const [muted, setMuted] = useState(!host)
@@ -83,9 +85,14 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
       if (!playing && !v.paused) v.pause()
       if (Math.abs(v.currentTime - want) > 0.35) v.currentTime = want
     }
-    if (!v.paused) scorers.forEach((s, i) => s.add(v.currentTime, poses[i], aspect))
-    const w = c.clientWidth * devicePixelRatio
-    const h = c.clientHeight * devicePixelRatio
+    if (!v.paused && poses !== scored.current) scorers.forEach((s, i) => s.add(v.currentTime, poses[i], aspect))
+    scored.current = poses
+    const scale = Math.min(devicePixelRatio, 1.5)
+    const w = Math.round(c.clientWidth * scale)
+    const h = Math.round(c.clientHeight * scale)
+    const at = frameAt(moves.t, v.currentTime)
+    if (c.width === w && c.height === h && drawn.current === at) return
+    drawn.current = at
     if (c.width !== w || c.height !== h) Object.assign(c, { width: w, height: h })
     const ctx = c.getContext('2d')!
     ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -97,7 +104,6 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
     ctx.lineWidth = h / 150
     ctx.font = `600 ${h / 36}px system-ui`
     ctx.textAlign = 'center'
-    const at = frameAt(moves.t, v.currentTime)
     members.forEach((member, i) => {
       const k = moves.dancers.indexOf(member)
       const pose = moves.d[k][at]

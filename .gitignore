@@ -3,6 +3,7 @@ __pycache__/
 .venv/
 backend/models/
 songs/*/video.*
+songs/*/game*.mp4
 songs/*/choreography.json
 songs/*/scan.pkl
 node_modules/
