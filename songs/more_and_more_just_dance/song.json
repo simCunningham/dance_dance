@@ -1,0 +1,21 @@
+{
+  "id": "more_and_more_just_dance",
+  "title": "More & More (Just Dance)",
+  "status": "ready",
+  "artist": "TWICE",
+  "progress": 1,
+  "source_url": "https://www.youtube.com/watch?v=s78YqROThCM",
+  "mirrored_source": true,
+  "youtube_id": "s78YqROThCM",
+  "dancers": 1,
+  "error": null,
+  "frames": 6177,
+  "tracked": [
+    6177
+  ],
+  "estimated": [
+    362
+  ],
+  "names": null,
+  "duration": 205.867
+}

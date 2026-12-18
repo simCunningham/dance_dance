@@ -14,6 +14,7 @@ from ultralytics import YOLO
 
 MODELS = Path(__file__).resolve().parents[1] / "models"
 YOLO_URL = "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11m-seg.pt"
+BODY_URL = "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11m-pose.pt"
 POSE_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task"
 EMBEDDER = "facebook/dinov2-small"
 DEVICE = "mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
@@ -22,6 +23,8 @@ STD = np.array([0.229, 0.224, 0.225], np.float32)
 PARTS = ((0.0, 0.15), (0.15, 0.5), (0.5, 0.88), (0.88, 1.0))
 DETECT_CONF = 0.15
 DETECT_IOU = 0.75
+BODY_CONF = 0.05
+COCO = {0: 0, 2: 1, 5: 2, 7: 3, 8: 4, 11: 5, 12: 6, 13: 7, 14: 8, 15: 9, 16: 10, 23: 11, 24: 12, 25: 13, 26: 14, 27: 15, 28: 16}
 MIN_HEIGHT = 0.5
 LINK_IOU = 0.35
 AMBIGUOUS = 0.6
@@ -63,34 +66,70 @@ def look_distance(a, b):
     return float(np.mean([1 - np.sum(np.sqrt(x * y)) for x, y in zip(a, b)]))
 
 
+def from_coco(points, width, height):
+    pose = np.zeros((33, 3))
+    for mp_index, coco in COCO.items():
+        pose[mp_index] = points[coco, 0] / width, points[coco, 1] / height, points[coco, 2]
+    pose[[1, 3]] = pose[2]
+    pose[[4, 6]] = pose[5]
+    pose[[9, 10]] = pose[0] + [0, 0.5 * (pose[0, 1] - (pose[2, 1] + pose[5, 1]) / 2), 0]
+    for wrist, elbow, fingers in ((15, 13, [17, 19, 21]), (16, 14, [18, 20, 22])):
+        pose[fingers] = pose[wrist] + [*(0.2 * (pose[wrist, :2] - pose[elbow, :2])), 0]
+    for ankle, knee, heel, toe in ((27, 25, 29, 31), (28, 26, 30, 32)):
+        pose[heel] = pose[ankle] + [*(0.08 * (pose[ankle, :2] - pose[knee, :2])), 0]
+        pose[toe] = pose[ankle] + [*(0.15 * (pose[ankle, :2] - pose[knee, :2])), 0]
+    return pose
+
+
 class Scanner:
     def __init__(self):
         self.yolo = YOLO(fetch(YOLO_URL))
+        self.body = YOLO(fetch(BODY_URL))
         self.embedder = AutoModel.from_pretrained(EMBEDDER, use_safetensors=True).eval().to(DEVICE)
         options = vision.PoseLandmarkerOptions(base_options=BaseOptions(model_asset_path=fetch(POSE_URL)), num_poses=1)
         self.landmarker = vision.PoseLandmarker.create_from_options(options)
 
     def __call__(self, frame):
         r = self.yolo.predict(frame, classes=[0], conf=DETECT_CONF, iou=DETECT_IOU, imgsz=1280, device=DEVICE, retina_masks=True, verbose=False)[0]
-        if r.masks is None:
-            return []
-        boxes = r.boxes.xyxy.cpu().numpy().astype(float)
-        masks = r.masks.data.cpu().numpy() > 0.5
-        tall = np.median(boxes[:, 3] - boxes[:, 1])
-        hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
         people, crops = [], []
-        for box, mask in zip(boxes, masks):
-            x0, y0, x1, y1 = box.astype(int)
-            inside = mask[y0:y1, x0:x1]
-            if box[3] - box[1] < MIN_HEIGHT * tall or not inside.any():
-                continue
-            people.append({"box": box, "look": self.colors(hsv[y0:y1, x0:x1], inside), "pose": self.pose(frame, box, mask)})
-            crop = cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2RGB).astype(np.float32) / 255
-            crop[~inside] = MEAN
-            crops.append(((cv2.resize(crop, (112, 224)) - MEAN) / STD).transpose(2, 0, 1))
+        hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+        if r.masks is not None:
+            boxes = r.boxes.xyxy.cpu().numpy().astype(float)
+            masks = r.masks.data.cpu().numpy() > 0.5
+            tall = np.median(boxes[:, 3] - boxes[:, 1])
+            for box, mask in zip(boxes, masks):
+                if box[3] - box[1] >= MIN_HEIGHT * tall:
+                    self.add(frame, hsv, box, mask, self.pose(frame, box, mask), people, crops)
+        if not any(p["pose"] is not None for p in people):
+            self.fallback(frame, hsv, people, crops)
         for person, emb in zip(people, self.embed(crops)):
             person["emb"] = emb
         return dedupe(people)
+
+    def add(self, frame, hsv, box, mask, pose, people, crops):
+        x0, y0, x1, y1 = box.astype(int)
+        inside = mask[y0:y1, x0:x1]
+        if not inside.any():
+            return
+        people.append({"box": box, "look": self.colors(hsv[y0:y1, x0:x1], inside), "pose": pose})
+        crop = cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+        crop[~inside] = MEAN
+        crops.append(((cv2.resize(crop, (112, 224)) - MEAN) / STD).transpose(2, 0, 1))
+
+    def fallback(self, frame, hsv, people, crops):
+        r = self.body.predict(frame, conf=BODY_CONF, imgsz=1280, device=DEVICE, verbose=False)[0]
+        if not len(r.boxes):
+            return
+        best = int(r.boxes.conf.argmax())
+        box = r.boxes.xyxy[best].cpu().numpy().astype(float)
+        h, w = frame.shape[:2]
+        box = np.clip(box, 0, [w, h, w, h])
+        mask = np.zeros((h, w), bool)
+        x0, y0, x1, y1 = box.astype(int)
+        mask[y0:y1, x0:x1] = True
+        keep = [i for i, p in enumerate(people) if iou(p["box"], box) < DUPLICATE_IOU]
+        people[:], crops[:] = [people[i] for i in keep], [crops[i] for i in keep]
+        self.add(frame, hsv, box, mask, from_coco(r.keypoints.data[best].cpu().numpy(), w, h), people, crops)
 
     def colors(self, hsv, mask):
         h, parts = len(mask), []
