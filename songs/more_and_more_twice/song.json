@@ -1,0 +1,37 @@
+{
+  "id": "more_and_more_twice",
+  "title": "More & More",
+  "status": "ready",
+  "artist": "TWICE",
+  "progress": 1,
+  "source_url": "https://www.youtube.com/watch?v=T6LaKz-6zSI",
+  "mirrored_source": true,
+  "youtube_id": "T6LaKz-6zSI",
+  "dancers": 9,
+  "error": null,
+  "frames": 6025,
+  "tracked": [
+    6025,
+    6025,
+    6025,
+    6025,
+    6025,
+    6025,
+    6025,
+    6025,
+    6025
+  ],
+  "estimated": [
+    779,
+    895,
+    1561,
+    1841,
+    1352,
+    1801,
+    1535,
+    1139,
+    1145
+  ],
+  "names": null,
+  "duration": 200.801
+}
