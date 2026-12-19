@@ -155,6 +155,7 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
         )}
         {(shown > 0 || paused) && <div className="count">{shown > 0 ? <b key={shown}>{shown}</b> : now > start + 0.1 ? 'Paused' : 'Get ready'}</div>}
       </div>
+      <div className="dock">
       <ol className="board">
         {board.map(row => (
           <li key={row.member}>
@@ -165,8 +166,8 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
           </li>
         ))}
       </ol>
+      <CamView players={members.length} onFrame={frame} />
       <div className="me">
-        <CamView players={members.length} onFrame={frame} />
         <div className="ratings">
           {tallies.map((tally, i) => (
             <span key={i} style={{ borderColor: COLORS[i] }}>
@@ -185,6 +186,7 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
         ) : (
           <button onClick={() => setMuted(!muted)}>{muted ? 'Turn sound on' : 'Turn sound off'}</button>
         )}
+      </div>
       </div>
     </main>
   )
