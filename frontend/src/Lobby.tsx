@@ -89,7 +89,7 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
         </div>
         {song.members && (
           <div className="frame" style={{ aspectRatio: `${w} / ${h}` }}>
-            <video key={song.id} style={{ position: 'absolute', left: `${(-ox / w) * 100}%`, top: `${(-oy / h) * 100}%`, width: `${(size[0] / w) * 100}%`, height: `${(size[1] / h) * 100}%` }} src={`${videoUrl(song.id)}#t=${song.members.t}`} muted playsInline preload="metadata" onLoadedMetadata={e => setSize([e.currentTarget.videoWidth, e.currentTarget.videoHeight])} />
+            <video key={song.id} style={{ position: 'absolute', left: `${(-ox / w) * 100}%`, top: `${(-oy / h) * 100}%`, width: `${(size[0] / w) * 100}%`, height: `${(size[1] / h) * 100}%` }} src={`${videoUrl(song.id)}#t=${song.members.t}`} muted playsInline disableRemotePlayback preload="metadata" onLoadedMetadata={e => setSize([e.currentTarget.videoWidth, e.currentTarget.videoHeight])} />
             {song.members.boxes.map(([x0, y0, x1, y1], i) => {
               const { text, ...rest } = label(song.names.indexOf(song.members!.names[i]))
               return (

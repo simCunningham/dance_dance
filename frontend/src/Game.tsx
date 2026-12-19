@@ -145,7 +145,7 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
   return (
     <main className="game">
       <div className="stage" style={{ '--aspect': (moves.aspect * (x1 - x0)) / (y1 - y0) } as React.CSSProperties}>
-        <video ref={video} src={`${src}#t=${start}`} onLoadedMetadata={e => setLength(e.currentTarget.duration)} onTimeUpdate={e => { setNow(e.currentTarget.currentTime); finish(e.currentTarget) }} style={{ left: `${(-x0 / (x1 - x0)) * 100}%`, top: `${(-y0 / (y1 - y0)) * 100}%`, width: `${100 / (x1 - x0)}%`, height: `${100 / (y1 - y0)}%` }} muted={muted} playsInline preload="auto" onEnded={() => host && onEnd()} />
+        <video ref={video} src={`${src}#t=${start}`} onLoadedMetadata={e => setLength(e.currentTarget.duration)} onTimeUpdate={e => { setNow(e.currentTarget.currentTime); finish(e.currentTarget) }} style={{ left: `${(-x0 / (x1 - x0)) * 100}%`, top: `${(-y0 / (y1 - y0)) * 100}%`, width: `${100 / (x1 - x0)}%`, height: `${100 / (y1 - y0)}%` }} muted={muted} playsInline disableRemotePlayback preload="auto" onEnded={() => host && onEnd()} />
         <canvas ref={overlay} />
         {length > 0 && (
           <div className="progress">

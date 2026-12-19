@@ -17,7 +17,7 @@ export const getCamera = () =>
   (camera ??= navigator.mediaDevices
     .getUserMedia({ video: { width: 960, height: 540, frameRate: { ideal: 30, max: 30 }, facingMode: 'user' } })
     .then(async stream => {
-      const video = Object.assign(document.createElement('video'), { srcObject: stream, muted: true, playsInline: true })
+      const video = Object.assign(document.createElement('video'), { srcObject: stream, muted: true, playsInline: true, disableRemotePlayback: true })
       await video.play()
       return video
     })
