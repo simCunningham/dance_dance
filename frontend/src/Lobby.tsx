@@ -34,6 +34,7 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
   const [cx0, cy0, cx1, cy1] = cropOf(song)
   const [w, h] = [size[0] * (cx1 - cx0), size[1] * (cy1 - cy0)]
   const [ox, oy] = [size[0] * cx0, size[1] * cy0]
+  const k = song.members?.size ? size[0] / song.members.size[0] : 1
 
   useEffect(() => {
     QRCode.toDataURL(url, { margin: 1, width: 240 }).then(setQr)
@@ -87,19 +88,17 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
             ))}
           </div>
         </div>
-        {song.members && (
-          <div className="frame" style={{ aspectRatio: `${w} / ${h}` }}>
-            <video key={song.id} style={{ position: 'absolute', left: `${(-ox / w) * 100}%`, top: `${(-oy / h) * 100}%`, width: `${(size[0] / w) * 100}%`, height: `${(size[1] / h) * 100}%` }} src={`${videoUrl(song.id)}#t=${song.members.t}`} muted playsInline disableRemotePlayback preload="metadata" onLoadedMetadata={e => setSize([e.currentTarget.videoWidth, e.currentTarget.videoHeight])} />
-            {song.members.boxes.map(([x0, y0, x1, y1], i) => {
-              const { text, ...rest } = label(song.names.indexOf(song.members!.names[i]))
-              return (
-                <button key={i} {...rest} onClick={() => pick(song.names.indexOf(song.members!.names[i]))} style={{ ...rest.style, left: `${((x0 - ox) / w) * 100}%`, top: `${((y0 - oy) / h) * 100}%`, width: `${((x1 - x0) / w) * 100}%`, height: `${((y1 - y0) / h) * 100}%` }}>
-                  <span>{text}</span>
-                </button>
-              )
-            })}
-          </div>
-        )}
+        <div className="frame" style={{ aspectRatio: `${w} / ${h}` }}>
+          <video key={song.id} style={{ position: 'absolute', left: `${(-ox / w) * 100}%`, top: `${(-oy / h) * 100}%`, width: `${(size[0] / w) * 100}%`, height: `${(size[1] / h) * 100}%` }} src={`${videoUrl(song.id)}#t=${song.members?.t ?? (song.start ?? 0) + 10}`} muted playsInline disableRemotePlayback preload="metadata" onLoadedMetadata={e => setSize([e.currentTarget.videoWidth, e.currentTarget.videoHeight])} />
+          {song.members?.boxes.map(box => box.map(v => v * k)).map(([x0, y0, x1, y1], i) => {
+            const { text, ...rest } = label(song.names.indexOf(song.members!.names[i]))
+            return (
+              <button key={i} {...rest} onClick={() => pick(song.names.indexOf(song.members!.names[i]))} style={{ ...rest.style, left: `${((x0 - ox) / w) * 100}%`, top: `${((y0 - oy) / h) * 100}%`, width: `${((x1 - x0) / w) * 100}%`, height: `${((y1 - y0) / h) * 100}%` }}>
+                <span>{text}</span>
+              </button>
+            )
+          })}
+        </div>
         <div className="chips">
           {song.names.map((_, member) => {
             const { text, ...rest } = label(member)
