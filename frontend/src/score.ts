@@ -110,6 +110,8 @@ export class DelayFinder {
   best() {
     if (Math.min(...this.counts) < 300) return null
     const means = this.sums.map((sum, k) => sum / this.counts[k])
-    return DELAYS[means.indexOf(Math.max(...means))]
+    const top = Math.max(...means)
+    if (top - means.reduce((a, b) => a + b) / means.length < 0.02) return null
+    return DELAYS[means.indexOf(top)]
   }
 }

@@ -41,7 +41,6 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
   const [tallies, setTallies] = useState(() => scorers.map(s => ({ ...s.tally })))
   const finder = useMemo(() => new DelayFinder(moves), [moves])
   const [delay, setDelay] = useDelay()
-  const [suggested, setSuggested] = useState<number | null>(null)
   const lag = useRef(delay)
   lag.current = delay
   const stop = Math.min(end ?? Infinity, length || Infinity)
@@ -70,7 +69,8 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
       setTallies(next)
       onTallies(next)
       setPaused(!!video.current?.paused)
-      setSuggested(finder.best())
+      const best = finder.best()
+      if (best !== null && best !== lag.current) setDelay(best)
     }
     const id = setInterval(share, 250)
     return () => {
@@ -175,7 +175,7 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
             </span>
           ))}
         </div>
-        <DelayControl delay={delay} setDelay={setDelay} suggested={suggested} />
+        <DelayControl delay={delay} />
         {host ? (
           <div className="controls">
             <button disabled={count > 0} onClick={toggle}>{paused ? 'Resume' : 'Pause'}</button>
