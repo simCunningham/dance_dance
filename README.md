@@ -1,6 +1,8 @@
-# Just Dance Better
+# Dance Dance
 
-Turn a dance video (a file or a YouTube link) into a playable routine scored live with your webcam.
+A dance game you play in the browser with your webcam. Give it any dance video, such as a dance practice on YouTube, and it tracks every dancer in it, turns their moves into a routine, and scores you live as you copy the member you picked. Up to 4 players can share one camera, and other laptops or phones can join the same game for up to 9 players.
+
+Songs ready to play: What Is Love?, This Is For, Fancy, TT and More & More by TWICE (the 9 member practice, a solo cover by Lisa Rhee, and a single coach version).
 
 ## Layout
 
@@ -50,12 +52,16 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. The game plays What Is Love? for now.
+Open http://localhost:5173.
 
-1. Choose how many players share this camera (1 to 4) and pick a member for each, on the reference frame or the name buttons. Players stand in order from left to right.
+1. The host picks a song. Choose how many players share this camera (1 to 4) and pick a member for each, on the reference frame or the name buttons. Players stand in order from left to right.
 2. The camera check shows when everyone is in full view. Press Start.
 3. The video plays with each player's member outlined. Every second each player gets Perfect, Good, OK or Miss from how closely their arms and legs match the member's, and combos add bonus points. Moments when the member is hidden are not scored.
 4. The results show scores, rating counts, a timeline of the song and each member's best score on this browser.
+
+### Playing on a TV
+
+Casting the game's Chrome tab to a TV makes the picture arrive late. The game measures that delay by itself while you dance and shifts scoring to match, so moves copied from the TV still count as on time.
 
 ### More players on other devices
 

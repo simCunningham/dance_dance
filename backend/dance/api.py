@@ -14,7 +14,7 @@ from . import library
 JOINTS = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]
 STATIC = Path(__file__).resolve().parents[1] / "static"
 
-app = FastAPI(title="Just Dance Better")
+app = FastAPI(title="Dance Dance")
 rooms = defaultdict(dict)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], allow_methods=["*"], allow_headers=["*"])
 

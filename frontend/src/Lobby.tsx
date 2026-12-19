@@ -63,7 +63,7 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
   return (
     <main className="lobby">
       <header>
-        <h1>Just Dance Better</h1>
+        <h1>Dance Dance</h1>
         <p>{song.title} · {song.artist}</p>
         <div className="chips songs">
           {songs.map(s => (
