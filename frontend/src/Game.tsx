@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { COLORS, drawPose, type Moves, type Pose } from './api'
 import CamView from './CamView'
+import DelayControl, { useDelay } from './Delay'
 import type { Player } from './room'
 import { DelayFinder, RATINGS, Scorer, frameAt, type Tally } from './score'
 
@@ -24,8 +25,6 @@ export type Clock = { t: number; playing: boolean; at: number; count: number }
 
 export const COUNTDOWN = 5
 
-const savedDelay = () => Number(localStorage.getItem('tvDelay')) || 0
-
 const clockText = (t: number) => `${Math.floor(Math.max(0, t) / 60)}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`
 
 export default function Game({ video: src, crop, start, end, moves, members, names, host, clock, others, onTallies, onEnd, onRestart }: Props) {
@@ -41,7 +40,7 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
   const [length, setLength] = useState(0)
   const [tallies, setTallies] = useState(() => scorers.map(s => ({ ...s.tally })))
   const finder = useMemo(() => new DelayFinder(moves), [moves])
-  const [delay, setDelayState] = useState(savedDelay)
+  const [delay, setDelay] = useDelay()
   const [suggested, setSuggested] = useState<number | null>(null)
   const lag = useRef(delay)
   lag.current = delay
@@ -126,12 +125,6 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
     })
   }
 
-  const setDelay = (value: number) => {
-    const next = Math.round(Math.min(3, Math.max(0, value)) * 10) / 10
-    localStorage.setItem('tvDelay', String(next))
-    setDelayState(next)
-  }
-
   const toggle = () => {
     const v = video.current!
     if (v.paused) setCount(COUNTDOWN)
@@ -182,13 +175,7 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
             </span>
           ))}
         </div>
-        <div className="delay">
-          <span>TV delay</span>
-          <button onClick={() => setDelay(delay - 0.1)}>−</button>
-          <b>{delay.toFixed(1)}s</b>
-          <button onClick={() => setDelay(delay + 0.1)}>+</button>
-          {suggested !== null && Math.abs(suggested - delay) >= 0.2 && <button onClick={() => setDelay(suggested)}>Use {suggested.toFixed(1)}s</button>}
-        </div>
+        <DelayControl delay={delay} setDelay={setDelay} suggested={suggested} />
         {host ? (
           <div className="controls">
             <button disabled={count > 0} onClick={toggle}>{paused ? 'Resume' : 'Pause'}</button>
