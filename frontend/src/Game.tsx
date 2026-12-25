@@ -7,6 +7,7 @@ import { DelayFinder, RATINGS, Scorer, frameAt, type Tally } from './score'
 
 type Props = {
   video: string
+  title: string
   crop: number[]
   start: number
   end?: number
@@ -27,7 +28,7 @@ export const COUNTDOWN = 5
 
 const clockText = (t: number) => `${Math.floor(Math.max(0, t) / 60)}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`
 
-export default function Game({ video: src, crop, start, end, moves, members, names, host, clock, others, onTallies, onEnd, onRestart }: Props) {
+export default function Game({ video: src, title, crop, start, end, moves, members, names, host, clock, others, onTallies, onEnd, onRestart }: Props) {
   const video = useRef<HTMLVideoElement>(null)
   const overlay = useRef<HTMLCanvasElement>(null)
   const drawn = useRef(-1)
@@ -43,6 +44,8 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
   const [delay, setDelay] = useDelay()
   const lag = useRef(delay)
   lag.current = delay
+  // Wally the dog dances beside the camera, only on Fancy
+  const wally = title.trim().toLowerCase() === 'fancy'
   const stop = Math.min(end ?? Infinity, length || Infinity)
 
   const finish = (v: HTMLVideoElement) => {
@@ -156,6 +159,7 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
         {(shown > 0 || paused) && <div className="count">{shown > 0 ? <b key={shown}>{shown}</b> : now > start + 0.1 ? 'Paused' : 'Get ready'}</div>}
       </div>
       <div className="dock">
+      <div className="side">
       <ol className="board">
         {board.map(row => (
           <li key={row.member}>
@@ -166,8 +170,10 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
           </li>
         ))}
       </ol>
+      {wally && <img className="wally" src="/wally.webp" alt="Wally the dog dancing" />}
+      </div>
       <CamView players={members.length} onFrame={frame} />
-      <div className="me">
+      <div className={wally ? 'me with-wally' : 'me'}>
         <div className="ratings">
           {tallies.map((tally, i) => (
             <span key={i} style={{ borderColor: COLORS[i] }}>
@@ -186,6 +192,7 @@ export default function Game({ video: src, crop, start, end, moves, members, nam
         ) : (
           <button onClick={() => setMuted(!muted)}>{muted ? 'Turn sound on' : 'Turn sound off'}</button>
         )}
+        {wally && <img className="wally flip" src="/wally.webp" alt="" />}
       </div>
       </div>
     </main>
