@@ -5,7 +5,7 @@ export type Moves = { aspect: number; min_visibility: number; t: number[]; e: bo
 
 declare const __LAN__: string
 
-export const COLORS = ['#ff4f8b', '#35d0ff', '#ffd23f', '#6be675']
+export const COLORS = ['#ff3d9a', '#22d3ee', '#ffd23f', '#8b7bff']
 export const BONES = [[1, 2], [1, 3], [3, 5], [2, 4], [4, 6], [1, 7], [2, 8], [7, 8], [7, 9], [9, 11], [8, 10], [10, 12]]
 
 const json = (path: string) => fetch(`/api/songs${path}`).then(r => (r.ok ? r.json() : Promise.reject(new Error(r.statusText))))

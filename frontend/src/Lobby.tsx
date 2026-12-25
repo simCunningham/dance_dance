@@ -63,7 +63,7 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
   return (
     <main className="lobby">
       <header>
-        <h1>Dance Dance</h1>
+        <h1>DANCE DANCE</h1>
         <p>{song.title} · {song.artist}</p>
         <div className="chips songs">
           {songs.map(s => (
@@ -88,7 +88,8 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
             ))}
           </div>
         </div>
-        <div className="frame" style={{ aspectRatio: `${w} / ${h}` }}>
+        <div className="view">
+        <div className="frame" style={{ aspectRatio: `${w} / ${h}`, '--ar': w / h } as React.CSSProperties}>
           <video key={song.id} style={{ position: 'absolute', left: `${(-ox / w) * 100}%`, top: `${(-oy / h) * 100}%`, width: `${(size[0] / w) * 100}%`, height: `${(size[1] / h) * 100}%` }} src={`${videoUrl(song.id)}#t=${song.members?.t ?? (song.start ?? 0) + 10}`} muted playsInline disableRemotePlayback preload="metadata" onLoadedMetadata={e => setSize([e.currentTarget.videoWidth, e.currentTarget.videoHeight])} />
           {song.members?.boxes.map(box => box.map(v => v * k)).map(([x0, y0, x1, y1], i) => {
             const { text, ...rest } = label(song.names.indexOf(song.members!.names[i]))
@@ -98,6 +99,7 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
               </button>
             )
           })}
+        </div>
         </div>
         <div className="chips">
           {song.names.map((_, member) => {
@@ -119,9 +121,14 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
           <DelayControl delay={delay} />
         </section>
         <section className="room">
-          <h2>Room {code}</h2>
-          <p>Another laptop or phone can join with up to 4 more players each, 9 in total.</p>
-          {qr && <img src={qr} alt="Join code" />}
+          <div className="join">
+            {qr && <img src={qr} alt="Join code" />}
+            <div>
+              <h2>Room</h2>
+              <b>{code}</b>
+              <p>Scan to add up to 4 more players per device, 9 in total.</p>
+            </div>
+          </div>
           <a href={url}>{url}</a>
           {location.protocol === 'http:' && <p className="warn">Phones and other laptops need the secure link for their camera. Run npm run dev:lan and open the https address.</p>}
           {Object.values(others).map((players, i) => (
