@@ -109,7 +109,7 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
         </div>
       </section>
       <aside>
-        <section>
+        <section className="check">
           <h2>Camera check</h2>
           <CamView players={members.length} onFrame={poses => {
             const count = poses.filter(fullBody).length
@@ -126,11 +126,11 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
             <div>
               <h2>Room</h2>
               <b>{code}</b>
-              <p>Scan to add up to 4 more players per device, 9 in total.</p>
+              <p>Scan to add up to 4 more players per device, 9 total.</p>
             </div>
           </div>
           <a href={url}>{url}</a>
-          {location.protocol === 'http:' && <p className="warn">Phones and other laptops need the secure link for their camera. Run npm run dev:lan and open the https address.</p>}
+          {location.protocol === 'http:' && <p className="warn">Other devices need the https link for their camera: run npm run dev:lan.</p>}
           {Object.values(others).map((players, i) => (
             <p key={i}>Device {i + 2}: {players.map(p => song.names[p.member]).join(', ') || 'picking'}</p>
           ))}
