@@ -17,7 +17,6 @@ export default function CamView({ players, onFrame }: Props) {
     let video: HTMLVideoElement | undefined
     let tracker: PoseLandmarker | undefined
     let poses: (Pose | null)[] = Array(players).fill(null)
-    const slots = Array.from({ length: players }, (_, i) => (i + 0.5) / players)
     getCamera()
       .then(v => {
         video = v
@@ -34,7 +33,7 @@ export default function CamView({ players, onFrame }: Props) {
       const c = canvas.current
       if (c && video && video.currentTime !== last) {
         last = video.currentTime
-        if (tracker) poses = track(tracker, video, slots)
+        if (tracker) poses = track(tracker, video, players)
         if (c.width !== video.videoWidth) Object.assign(c, { width: video.videoWidth, height: video.videoHeight })
         const ctx = c.getContext('2d')!
         ctx.save()
