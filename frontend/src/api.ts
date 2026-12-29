@@ -28,4 +28,29 @@ export function drawPose(ctx: CanvasRenderingContext2D, pose: Pose, w: number, h
     ctx.lineTo(pose[b][0] * w, pose[b][1] * h)
   }
   ctx.stroke()
+  if (pose.length < 19) return
+  // Joints 13 to 18 are each hand's pinky, index finger and thumb, around the wrists (5 and 6).
+  // Hands are drawn finer and filled in, so they read as hands rather than more limbs.
+  ctx.save()
+  ctx.lineWidth /= 2
+  ctx.fillStyle = color
+  for (const [wrist, pinky, index, thumb] of [[5, 13, 15, 17], [6, 14, 16, 18]]) {
+    if ([wrist, pinky, index].some(j => pose[j][2] < min)) continue
+    ctx.beginPath()
+    ctx.moveTo(pose[wrist][0] * w, pose[wrist][1] * h)
+    ctx.lineTo(pose[pinky][0] * w, pose[pinky][1] * h)
+    ctx.lineTo(pose[index][0] * w, pose[index][1] * h)
+    ctx.closePath()
+    ctx.globalAlpha *= 0.6
+    ctx.fill()
+    ctx.globalAlpha /= 0.6
+    ctx.stroke()
+    if (pose[thumb][2] >= min) {
+      ctx.beginPath()
+      ctx.moveTo(pose[wrist][0] * w, pose[wrist][1] * h)
+      ctx.lineTo(pose[thumb][0] * w, pose[thumb][1] * h)
+      ctx.stroke()
+    }
+  }
+  ctx.restore()
 }

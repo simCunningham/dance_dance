@@ -108,7 +108,7 @@ def process(song_id):
     write_song(song_id, status="extracting", progress=0, error=None)
     try:
         song = read_song(song_id)
-        stats = extract(path / "video.mp4", dancers=song.get("dancers", 1), on_progress=reporter(song_id), members=song.get("members"), ignore=song.get("ignore", ()))
+        stats = extract(path / "video.mp4", dancers=song.get("dancers", 1), on_progress=reporter(song_id), members=song.get("members"), ignore=song.get("ignore", ()), mirrors=song.get("mirrors", ()))
         make_game_video(song_id)
         return write_song(song_id, status="ready", progress=1, **stats)
     except Exception as e:

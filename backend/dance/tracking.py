@@ -213,20 +213,34 @@ def follows(times, a, b):
 
 
 def chain(times, pieces):
+    # Joins pieces where one clearly carries on from the other: it has exactly one possible
+    # follower, and that follower has exactly one possible predecessor. Only pieces starting just
+    # after another ends can follow it, so each pass looks those up by start time instead of
+    # comparing every pair, and merges every such run of pieces at once.
     while True:
-        nxt = {id(a): [b for b in pieces if follows(times, a, b)] for a in pieces}
-        prev = {}
+        order = sorted(pieces, key=lambda p: times[p["frames"][0]])
+        starts = [times[p["frames"][0]] for p in order]
+        nxt, prev = {}, {}
         for a in pieces:
+            end = times[a["frames"][-1]]
+            lo, hi = np.searchsorted(starts, end, "right"), np.searchsorted(starts, end + CHAIN_GAP, "right")
+            nxt[id(a)] = [b for b in order[lo:hi] if b is not a and follows(times, a, b)]
             for b in nxt[id(a)]:
                 prev.setdefault(id(b), []).append(a)
-        pair = next(((a, nxt[id(a)][0]) for a in pieces if len(nxt[id(a)]) == 1 and len(prev[id(nxt[id(a)][0])]) == 1), None)
-        if pair is None:
+        after = {id(a): nxt[id(a)][0] for a in pieces if len(nxt[id(a)]) == 1 and len(prev[id(nxt[id(a)][0])]) == 1}
+        if not after:
             return pieces
-        a, b = pair
-        for key in ("frames", "dets", "boxes", "looks"):
-            a[key] = a[key] + b[key]
-        a["X"] = np.concatenate([a["X"], b["X"]])
-        pieces = [p for p in pieces if p is not b]
+        joined = {id(b) for b in after.values()}
+        for a in pieces:
+            if id(a) in joined:
+                continue
+            b = after.get(id(a))
+            while b is not None:
+                for key in ("frames", "dets", "boxes", "looks"):
+                    a[key] = a[key] + b[key]
+                a["X"] = np.concatenate([a["X"], b["X"]])
+                b = after.get(id(b))
+        pieces = [p for p in pieces if id(p) not in joined]
 
 
 def overlaps(a, b):
