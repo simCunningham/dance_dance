@@ -173,7 +173,7 @@ export default function Game({ video: src, title, crop, start, end, moves, membe
       {wally && <img className="wally" src="/wally.webp" alt="Wally the dog dancing" />}
       </div>
       <CamView players={members.length} onFrame={frame} />
-      <div className={wally ? 'me with-wally' : 'me'}>
+      <div className="me">
         <div className="ratings">
           {tallies.map((tally, i) => (
             <span key={i} style={{ borderColor: COLORS[i] }}>
@@ -192,7 +192,6 @@ export default function Game({ video: src, title, crop, start, end, moves, membe
         ) : (
           <button onClick={() => setMuted(!muted)}>{muted ? 'Turn sound on' : 'Turn sound off'}</button>
         )}
-        {wally && <img className="wally flip" src="/wally.webp" alt="" />}
       </div>
       </div>
     </main>
