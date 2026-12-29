@@ -27,7 +27,7 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
   const [qr, setQr] = useState('')
   const [typed, setTyped] = useState('')
   const [delay] = useDelay()
-  const taken = Object.values(others).flat().map(p => p.member)
+  const taken = song.names.length === 1 ? [] : Object.values(others).flat().map(p => p.member)
   const room = Math.min(4, 9 - taken.length)
   const ready = members.every(m => m >= 0)
   const url = joinUrl(code)
@@ -35,13 +35,19 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
   const [w, h] = [size[0] * (cx1 - cx0), size[1] * (cy1 - cy0)]
   const [ox, oy] = [size[0] * cx0, size[1] * cy0]
   const k = song.members?.size ? size[0] / song.members.size[0] : 1
+  // A song with one dancer has nobody to choose: every player dances as them.
+  const solo = song.names.length === 1
+
+  useEffect(() => {
+    if (solo && members.some(m => m !== 0)) setMembers(members.map(() => 0))
+  }, [solo, members])
 
   useEffect(() => {
     QRCode.toDataURL(url, { margin: 1, width: 240 }).then(setQr)
   }, [url])
 
   const resize = (count: number) => {
-    setMembers(Array.from({ length: count }, (_, i) => members[i] ?? -1))
+    setMembers(Array.from({ length: count }, (_, i) => (solo ? 0 : (members[i] ?? -1))))
     setActive(Math.min(active, count - 1))
   }
 
@@ -73,9 +79,9 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
         {!host && <p>The host picks the song.</p>}
       </header>
       <section className="pick">
-        <h2>Pick who you dance as</h2>
+        <h2>{solo ? `Everyone dances as ${song.names[0]}` : 'Pick who you dance as'}</h2>
         <div className="slots">
-          {members.map((member, i) => (
+          {!solo && members.map((member, i) => (
             <button key={i} className={i === active ? 'slot on' : 'slot'} style={{ borderColor: COLORS[i] }} onClick={() => setActive(i)}>
               <b style={{ color: COLORS[i] }}>Player {i + 1}</b>
               {member < 0 ? 'Pick a member' : song.names[member]}
@@ -88,6 +94,14 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
             ))}
           </div>
         </div>
+        {solo ? (
+          <div className="view">
+            <div className="frame" style={{ aspectRatio: `${w} / ${h}`, '--ar': w / h } as React.CSSProperties}>
+              <video key={song.id} style={{ position: 'absolute', left: `${(-ox / w) * 100}%`, top: `${(-oy / h) * 100}%`, width: `${(size[0] / w) * 100}%`, height: `${(size[1] / h) * 100}%` }} src={`${videoUrl(song.id)}#t=${(song.start ?? 0) + 10}`} muted playsInline disableRemotePlayback preload="metadata" onLoadedMetadata={e => setSize([e.currentTarget.videoWidth, e.currentTarget.videoHeight])} />
+            </div>
+          </div>
+        ) : (
+        <>
         <div className="view">
         <div className="frame" style={{ aspectRatio: `${w} / ${h}`, '--ar': w / h } as React.CSSProperties}>
           <video key={song.id} style={{ position: 'absolute', left: `${(-ox / w) * 100}%`, top: `${(-oy / h) * 100}%`, width: `${(size[0] / w) * 100}%`, height: `${(size[1] / h) * 100}%` }} src={`${videoUrl(song.id)}#t=${song.members?.t ?? (song.start ?? 0) + 10}`} muted playsInline disableRemotePlayback preload="metadata" onLoadedMetadata={e => setSize([e.currentTarget.videoWidth, e.currentTarget.videoHeight])} />
@@ -107,6 +121,8 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
             return <button key={member} {...rest} onClick={() => pick(member)}>{text}</button>
           })}
         </div>
+        </>
+        )}
       </section>
       <aside>
         <section className="check">

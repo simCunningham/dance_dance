@@ -17,9 +17,11 @@ export default function Results({ song, names, members, tallies, others, host, o
       }),
     [],
   )
+  // On a one-dancer song every player has the same member, so tell them apart by player number.
+  const who = (member: number, i: number) => (names.length === 1 ? `Player ${i + 1}` : names[member])
   const board = [
-    ...members.map((member, i) => ({ member, color: COLORS[i], score: tallies[i]?.score ?? 0 })),
-    ...Object.values(others).flat().map(p => ({ ...p, color: '#aaa' })),
+    ...members.map((member, i) => ({ member, name: who(member, i), color: COLORS[i], score: tallies[i]?.score ?? 0 })),
+    ...Object.values(others).flat().map(p => ({ ...p, name: names[p.member], color: '#aaa' })),
   ].sort((a, b) => b.score - a.score)
 
   return (
@@ -31,10 +33,10 @@ export default function Results({ song, names, members, tallies, others, host, o
       </nav>
       <h1>Results</h1>
       <ol className="board">
-        {board.map(row => (
-          <li key={row.member}>
+        {board.map((row, i) => (
+          <li key={i}>
             <i style={{ background: row.color }} />
-            {names[row.member]}
+            {row.name}
             <b>{row.score}</b>
           </li>
         ))}
@@ -42,7 +44,7 @@ export default function Results({ song, names, members, tallies, others, host, o
       {tallies.map((tally, i) => (
         <section key={i} style={{ borderColor: COLORS[i] }}>
           <h2 style={{ color: COLORS[i] }}>
-            {names[members[i]]} · {tally.score}
+            {who(members[i], i)} · {tally.score}
             <small>{bests[i].fresh ? 'New best!' : `Best ${bests[i].before}`}</small>
           </h2>
           <p>
