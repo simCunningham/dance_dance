@@ -40,10 +40,13 @@ export default function Game({ video: src, title, crop, start, end, moves, membe
   const [now, setNow] = useState(start)
   const [length, setLength] = useState(0)
   const [tallies, setTallies] = useState(() => scorers.map(s => ({ ...s.tally })))
-  const finder = useMemo(() => new DelayFinder(moves), [moves])
-  const [delay, setDelay] = useDelay()
+  const tv = useDelay()
+  const { delay } = tv
+  const finder = useMemo(() => new DelayFinder(moves, delay), [moves])
   const lag = useRef(delay)
   lag.current = delay
+  const auto = useRef(tv.auto)
+  auto.current = tv.auto
   // Wally the dog dances beside the camera, only on Fancy
   const wally = title.trim().toLowerCase() === 'fancy'
   const stop = Math.min(end ?? Infinity, length || Infinity)
@@ -73,7 +76,8 @@ export default function Game({ video: src, title, crop, start, end, moves, membe
       onTallies(next)
       setPaused(!!video.current?.paused)
       const best = finder.best()
-      if (best !== null && best !== lag.current) setDelay(best)
+      if (!auto.current) finder.set(lag.current)
+      else if (best !== null && best !== lag.current) tv.save(best, true)
     }
     const id = setInterval(share, 250)
     return () => {
@@ -182,7 +186,7 @@ export default function Game({ video: src, title, crop, start, end, moves, membe
             </span>
           ))}
         </div>
-        <DelayControl delay={delay} />
+        <DelayControl {...tv} />
         {host ? (
           <div className="controls">
             <button disabled={count > 0} onClick={toggle}>{paused ? 'Resume' : 'Pause'}</button>

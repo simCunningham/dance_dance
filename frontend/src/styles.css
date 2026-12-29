@@ -131,3 +131,5 @@ p.start { background: var(--stage); font-size: 1.1rem; color: var(--mute); borde
   .dock { gap: 6px; padding: 6px; }
   .dock .board { font-size: 0.8rem; min-width: 0; }
 }
+.hint.delay { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.hint.delay button { min-width: 28px; height: 26px; padding: 0 8px; font-size: 0.85rem; background: var(--panel); }

@@ -86,32 +86,121 @@ export class Scorer {
   }
 }
 
-export const DELAYS = Array.from({ length: 31 }, (_, i) => i / 10)
+const STEP = 0.05
+export const DELAYS = Array.from({ length: 61 }, (_, i) => i * STEP)
+const MOTION = 0.2
+const WINDOW = 30
+const MIN_SAMPLES = 150
 
+type Sample = { index: number; t: number; angles: (number | null)[]; before: (number | null)[] }
+
+const anglesOf = (pose: Pose, aspect: number, min: number) =>
+  LIMBS.map(([a, b]) => (pose[a][2] < min || pose[b][2] < min ? null : Math.atan2(pose[b][1] - pose[a][1], (pose[b][0] - pose[a][0]) * aspect)))
+
+const turn = (now: number | null, then: number | null) => (now === null || then === null ? null : Math.atan2(Math.sin(now - then), Math.cos(now - then)))
+
+// Finds how far behind the video the players are dancing, which is mostly the delay of a TV the
+// tab is cast to. Whole poses change slowly, so matching them gives a blurry answer; instead
+// it matches how each limb is turning (the player's against the member's), which lines up
+// sharply in time. It looks at the last 30 seconds, picks the best delay in 0.05s steps, and
+// only moves the delay when the evidence holds up, so it settles instead of wobbling.
 export class DelayFinder {
-  private sums = DELAYS.map(() => 0)
-  private counts = DELAYS.map(() => 0)
+  private samples: Sample[] = []
+  private history: { t: number; angles: (number | null)[] }[][] = []
+  private current: number
+  private pending: number | null = null
+  private targets = new Map<number, ((number | null)[] | null)[]>()
+  private checked = -Infinity
+  private last: number | null = null
 
-  constructor(private moves: Moves) {}
+  constructor(private moves: Moves, start = 0) {
+    this.current = start
+  }
 
   add(index: number, t: number, pose: Pose | null, aspect: number) {
     if (!pose) return
-    const { t: times, e, d, aspect: targetAspect, min_visibility } = this.moves
-    DELAYS.forEach((delay, k) => {
-      const i = frameAt(times, t - delay)
-      if (e[index][i]) return
-      const s = similarity(d[index][i], pose, targetAspect, aspect, min_visibility)
-      if (s === null) return
-      this.sums[k] += s
-      this.counts[k]++
+    const angles = anglesOf(pose, aspect, 0.5)
+    const past = (this.history[index] ??= [])
+    past.push({ t, angles })
+    while (past.length && past[0].t < t - MOTION - 0.1) past.shift()
+    const then = past.find(p => p.t >= t - MOTION)
+    if (!then || t - then.t < MOTION * 0.7) return
+    this.samples.push({ index, t, angles, before: then.angles })
+    while (this.samples.length && this.samples[0].t < t - WINDOW) this.samples.shift()
+    if (this.samples.length && this.samples[0].t > t) this.samples = [] // video jumped back
+  }
+
+  // Follow a delay set by hand, so measuring picks up from there when it is switched back on.
+  set(delay: number) {
+    this.current = delay
+    this.pending = null
+  }
+
+  private target(index: number, t: number) {
+    const { t: times, e, d, aspect, min_visibility } = this.moves
+    const i = frameAt(times, t)
+    let cache = this.targets.get(index)
+    if (!cache) this.targets.set(index, (cache = []))
+    if (cache[i] === undefined) cache[i] = e[index][i] ? null : anglesOf(d[index][i], aspect, min_visibility)
+    return cache[i]
+  }
+
+  private scores() {
+    return DELAYS.map(delay => {
+      let sum = 0
+      let count = 0
+      for (const { index, t, angles, before } of this.samples) {
+        const now = this.target(index, t - delay)
+        const then = this.target(index, t - delay - MOTION)
+        if (!now || !then) continue
+        let dot = 0
+        let mine = 0
+        let theirs = 0
+        for (let k = 0; k < angles.length; k++) {
+          const a = turn(angles[k], before[k])
+          const b = turn(now[k], then[k])
+          if (a === null || b === null) continue
+          dot += a * b
+          mine += a * a
+          theirs += b * b
+        }
+        if (mine < 0.01 || theirs < 0.01) continue
+        sum += dot / Math.sqrt(mine * theirs)
+        count++
+      }
+      return count ? sum / count : null
     })
   }
 
   best() {
-    if (Math.min(...this.counts) < 300) return null
-    const means = this.sums.map((sum, k) => sum / this.counts[k])
-    const top = Math.max(...means)
-    if (top - means.reduce((a, b) => a + b) / means.length < 0.02) return null
-    return DELAYS[means.indexOf(top)]
+    const now = performance.now()
+    if (now - this.checked < 2000) return this.last
+    this.checked = now
+    this.last = this.measure()
+    return this.last
+  }
+
+  private measure() {
+    if (this.samples.length < MIN_SAMPLES) return null
+    const scores = this.scores()
+    const valid = scores.filter((s): s is number => s !== null)
+    if (valid.length < DELAYS.length / 2) return null
+    const top = Math.max(...valid)
+    const k = scores.indexOf(top)
+    const mean = valid.reduce((a, b) => a + b) / valid.length
+    if (top < 0.15 || top - mean < 0.08) return null
+    // Refine between steps from the shape of the peak.
+    const left = scores[k - 1] ?? top
+    const right = scores[k + 1] ?? top
+    const bend = left - 2 * top + right
+    const found = DELAYS[k] + (bend < 0 ? (STEP * (left - right)) / (2 * bend) : 0)
+    const near = Math.abs(found - this.current) < 0.15
+    // Small corrections apply right away (smoothed); a big jump needs two readings that agree.
+    if (near) this.current += (found - this.current) * 0.5
+    else if (this.pending !== null && Math.abs(found - this.pending) < 0.15) {
+      this.current = found
+      this.pending = null
+    } else this.pending = found
+    return Math.round(this.current * 100) / 100
   }
 }

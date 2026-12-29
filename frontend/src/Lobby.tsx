@@ -26,7 +26,7 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
   const [visible, setVisible] = useState(0)
   const [qr, setQr] = useState('')
   const [typed, setTyped] = useState('')
-  const [delay] = useDelay()
+  const tv = useDelay()
   const taken = song.names.length === 1 ? [] : Object.values(others).flat().map(p => p.member)
   const room = Math.min(4, 9 - taken.length)
   const ready = members.every(m => m >= 0)
@@ -134,7 +134,7 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
           <p className={visible >= members.length ? 'ok' : 'warn'}>
             {visible} of {members.length} {members.length > 1 ? 'players' : 'player'} in full view. Stand back until your head and feet both show{members.length > 1 ? ', in player order from left to right' : ''}.
           </p>
-          <DelayControl delay={delay} />
+          <DelayControl {...tv} />
         </section>
         <section className="room">
           <div className="join">
