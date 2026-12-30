@@ -132,7 +132,7 @@ Current: What Is Love 98.9%, TT 94.6%, This Is For 93.9%, Fancy 89.8% (94.4% ove
 
 ## Who is who on camera
 
-The game server finds everyone in each camera picture (`backend/dance/people.py`) and describes how they look (`reid.py`). `frontend/src/identity.ts` gives each person a lasting identity from their looks, not their position, and `players.ts` ties identities to player numbers when a hand is raised in the lobby. People seen are remembered in the browser's local storage for 12 hours. Camera pictures only go to this server and are not kept unless you record.
+The game server finds everyone in each camera picture (`backend/dance/people.py`) and describes how they look (`reid.py`). `frontend/src/identity.ts` gives each person a lasting identity from their looks, not their position, and `players.ts` ties identities to player numbers when a hand is raised in the lobby. People seen are remembered in the browser's local storage until an hour after the last game. Camera pictures only go to this server and are not kept unless you record.
 
 **Record camera** saves a session to `recordings/<date_time>/` (not in git). After changing any tracking code, run every recording through it:
 

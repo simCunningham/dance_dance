@@ -23,10 +23,11 @@ export const getCamera = () =>
 
 export const fullBody = (pose: Pose | null) => !!pose && [1, 2, 7, 8, 11, 12].every(i => pose[i][2] > 0.5)
 
-const STORE = 'danceDancePlayers'
-// Everyone seen is remembered this long, so people who leave and come back, or a reloaded page,
-// keep the same identities and player numbers.
-const KEEP = 12 * 3600 * 1000
+const STORE = 'danceDancePeople'
+// Everyone seen is remembered this long after the last game, so people who leave and come back, or a
+// reloaded page, keep the same identities and player numbers. After a longer break people may have
+// changed clothes, so it starts afresh.
+const KEEP = 3600 * 1000
 let players: Players | undefined
 let stored = 0
 

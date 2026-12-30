@@ -13,11 +13,14 @@ import type { Pose } from './api'
 
 export type Box = [number, number, number, number]
 export type Detection = { pose: Pose; box: Box; look: string }
-export type Saved = { id: number; looks: string[] }
+export type Saved = { id: number; looks: string[]; apart?: number[] }
 
 type Look = Float32Array
-type Person = { id: number; gallery: { look: Look; raw: string }[]; frames: number }
-type Track = { id: number; sure: boolean; box: Box; look: Look; seen: number; scores: Map<number, number>; clear: { look: Look; raw: string }[] }
+// `together` counts the pictures each other person was in as well: those are proven to be different
+// people. `same` counts how often someone never seen together with this person looked just like them.
+type Person = { id: number; gallery: { look: Look; raw: string }[]; frames: number; seen: number; together: Map<number, number>; same: Map<number, number> }
+// `was` is who the track clearly was when last seen, if it has been followed without a doubt since.
+type Track = { id: number; sure: boolean; was: number; box: Box; look: Look; seen: number; scores: Map<number, number>; clear: { look: Look; raw: string }[] }
 
 // How alike a track must be to someone's gallery to be recognised as them. On recordings the
 // same person scores about 0.85 and different people about 0.6.
@@ -34,12 +37,18 @@ const GALLERY = 32
 // Two frames in a row less alike than this are not the same person, wherever they stand.
 const ALIKE = 0.65
 const LINK = 1000 // ms a track survives without a detection
+const PAUSE = 5000 // ms without any pictures, as when a song loads, that everyone in the last one survives
 const CROWDED = 0.15 // share of the smaller box covered by someone else
 const COVERED = 0.35 // share of someone's box covered by others before a picture of the one in front is mixed too
 const BLENDED = 0.8 // pictures this alike of two overlapping people are mostly of the same one
 const SWITCHED = 0.08 // how much better someone else must fit before a figure's history is dropped
 const SMOOTH = 0.6
 const REMEMBER = 12 // most people saved
+const APART = 5 // pictures two people must share to be proven different
+// Close to the camera and standing back, someone looks so different that they can end up as two
+// people. Once one of them clearly fits both, this often, they are made one again.
+const MERGE = 0.8
+const RECENT = 10000 // ms: someone partly hidden is matched loosely only to people seen this recently
 
 const area = (b: Box) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1])
 const shared = (a: Box, b: Box) => area([Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])])
@@ -109,9 +118,12 @@ export class Identities {
   private people: Person[] = []
   private tracks: Track[] = []
   private next = 1
+  private last = 0
+  // Identities that turned out to be the same person in the last update: [gone, kept].
+  merged: [number, number][] = []
 
   constructor(saved: Saved[] = []) {
-    this.people = saved.map(p => ({ id: p.id, gallery: p.looks.map(raw => ({ raw, look: decode(raw) })), frames: 1000 }))
+    this.people = saved.map(p => ({ id: p.id, gallery: p.looks.map(raw => ({ raw, look: decode(raw) })), frames: 1000, seen: -Infinity, together: new Map((p.apart ?? []).map(id => [id, APART])), same: new Map() }))
     this.next = Math.max(0, ...saved.map(p => p.id)) + 1
   }
 
@@ -119,7 +131,51 @@ export class Identities {
   save(keep: number[] = []): Saved[] {
     const kept = this.people.filter(p => keep.includes(p.id))
     const others = this.people.filter(p => !keep.includes(p.id) && p.frames > 30).slice(-Math.max(0, REMEMBER - kept.length))
-    return [...kept, ...others].map(p => ({ id: p.id, looks: p.gallery.map(g => g.raw) }))
+    return [...kept, ...others].map(p => ({ id: p.id, looks: p.gallery.map(g => g.raw), apart: [...p.together].filter(([, n]) => n >= APART).map(([id]) => id) }))
+  }
+
+  private different(a: Person, b: Person) {
+    return Math.max(a.together.get(b.id) ?? 0, b.together.get(a.id) ?? 0) >= APART
+  }
+
+  // Whether two identities were seen side by side, and so can't be the same person.
+  apart(a: number, b: number) {
+    const [one, two] = [a, b].map(id => this.people.find(p => p.id === id))
+    return !!one && !!two && this.different(one, two)
+  }
+
+  // Makes one person of two identities that were never seen side by side and prove to be the same.
+  private merge(tracks: Track[]) {
+    this.merged = []
+    for (const t of tracks) {
+      const person = this.people.find(p => p.id === t.id)
+      if (!person || !t.sure) continue
+      const was = t.was
+      t.was = person.id
+      for (const other of this.people) {
+        if (other === person || this.tracks.some(o => o !== t && o.id === other.id) || this.different(person, other)) continue
+        // Followed all along while turning from one into the other, or clearly fitting both.
+        if (other.id !== was) {
+          if (score(other, t.look) < MERGE) continue
+          person.same.set(other.id, (person.same.get(other.id) ?? 0) + 1)
+          if (person.same.get(other.id)! < CONFIRM) continue
+        }
+        const [kept, gone] = person.id < other.id ? [person, other] : [other, person]
+        for (const g of gone.gallery) remember(kept, g.look, g.raw)
+        for (const [id, n] of gone.together) kept.together.set(id, Math.max(n, kept.together.get(id) ?? 0))
+        kept.frames += gone.frames
+        kept.seen = Math.max(kept.seen, gone.seen)
+        this.people = this.people.filter(p => p !== gone)
+        for (const p of this.people) if (p.together.has(gone.id)) p.together.set(kept.id, Math.max(p.together.get(gone.id)!, p.together.get(kept.id) ?? 0))
+        for (const o of this.tracks) {
+          if (o.id === gone.id) o.id = kept.id
+          if (o.was === gone.id) o.was = kept.id
+          o.scores.delete(gone.id)
+        }
+        this.merged.push([gone.id, kept.id])
+        break
+      }
+    }
   }
 
   // The identity of each detection, or 0 while someone new is still being looked at.
@@ -131,14 +187,16 @@ export class Identities {
     // A picture that looks just like the person in front is mostly of them, and says little about who is behind.
     const blended = found.map((d, i) => found.some((o, k) => overlaps(d, o) && behind(d, o) && alike(looks[i], looks[k]) > BLENDED))
 
-    const old = this.tracks.filter(t => now - t.seen < LINK)
+    const old = this.tracks.filter(t => now - t.seen < LINK || (t.seen === this.last && now - t.seen < PAUSE))
+    this.last = now
     const links = match(found.map((d, i) => old.map(t => {
       const same = alike(looks[i], t.look) - ALIKE
       return same > 0 ? iou(d.box, t.box) - 0.3 + same * 3 : 0
     })))
     const tracks = found.map((d, i): Track => {
       const before = links[i] >= 0 ? old[links[i]] : undefined
-      return before ? Object.assign(before, { box: d.box, look: looks[i], seen: now }) : { id: 0, sure: false, box: d.box, look: looks[i], seen: now, scores: new Map(), clear: [] }
+      if (before && (crowded[i] || iou(d.box, before.box) < 0.5)) before.was = 0
+      return before ? Object.assign(before, { box: d.box, look: looks[i], seen: now }) : { id: 0, sure: false, was: 0, box: d.box, look: looks[i], seen: now, scores: new Map(), clear: [] }
     })
     this.tracks = [...tracks, ...old.filter(t => !tracks.includes(t))]
 
@@ -157,7 +215,7 @@ export class Identities {
     const gain = (t: Track, p: Person, hidden: boolean) => {
       const s = t.scores.get(p.id)!
       const follows = t.id === p.id
-      return s > (hidden || (follows && t.sure) ? STAY : SAME) ? s - STAY + 0.05 + (follows ? FOLLOWED : 0) : 0
+      return s > ((hidden && now - p.seen < RECENT) || (follows && t.sure) ? STAY : SAME) ? s - STAY + 0.05 + (follows ? FOLLOWED : 0) : 0
     }
     const picks = match(tracks.map((t, i) => people.map(p => gain(t, p, crowded[i]) * (blended[i] ? 0.3 : 1))))
     tracks.forEach((t, i) => {
@@ -166,11 +224,11 @@ export class Identities {
       t.id = id
       if (crowded[i]) return
       if (!t.id) {
-        // Someone bent over at the edge of the shot is no basis for a new identity: wait for a face.
-        if (found[i].pose[0][2] < 0.5) return
+        // Someone bent over at the edge of the shot is no basis for a new identity: wait for a face and shoulders.
+        if ([0, 1, 2].some(j => found[i].pose[j][2] < 0.5)) return
         t.clear.push({ look: looks[i], raw: found[i].look })
         if (t.clear.length < CONFIRM) return
-        const person: Person = { id: this.next++, gallery: [], frames: 0 }
+        const person: Person = { id: this.next++, gallery: [], frames: 0, seen: now, together: new Map(), same: new Map() }
         for (const c of t.clear) remember(person, c.look, c.raw)
         this.people = [...this.people, person]
         t.id = person.id
@@ -179,10 +237,17 @@ export class Identities {
       t.clear = []
       const person = this.people.find(p => p.id === t.id)!
       person.frames++
-      // Learn this look, unless it is more like someone else.
+      // Learn this look, unless it is as much like someone proven to be a different person.
       const own = score(person, looks[i])
-      if (this.people.every(p => p === person || score(p, looks[i]) < own - 0.05)) remember(person, looks[i], found[i].look)
+      if (this.people.every(p => p === person || !this.different(p, person) || score(p, looks[i]) < own - 0.05)) remember(person, looks[i], found[i].look)
     })
+    for (const t of tracks) {
+      const person = this.people.find(p => p.id === t.id)
+      if (!person) continue
+      person.seen = now
+      if (t.sure) for (const o of tracks) if (o !== t && o.id && o.sure) person.together.set(o.id, (person.together.get(o.id) ?? 0) + 1)
+    }
+    this.merge(tracks.filter((_, i) => !crowded[i]))
     return tracks.map(t => t.id)
   }
 }
