@@ -124,6 +124,8 @@ export default function Game({ video: src, title, crop, start, end, moves, membe
     ctx.font = `600 ${h / 36}px system-ui`
     ctx.textAlign = 'center'
     members.forEach((member, i) => {
+      // Players sharing a member share one figure, in the first of their colours.
+      if (members.indexOf(member) !== i) return
       const k = moves.dancers.indexOf(member)
       const pose = moves.d[k][at]
       ctx.globalAlpha = moves.e[k][at] ? 0.3 : 0.85

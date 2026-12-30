@@ -18,7 +18,8 @@ export default function Results({ song, names, members, tallies, others, host, o
     [],
   )
   // On a one-dancer song every player has the same member, so tell them apart by player number.
-  const who = (member: number, i: number) => (names.length === 1 ? `Player ${i + 1}` : names[member])
+  // Players can share a member, so add the player number whenever another player has the same one.
+  const who = (member: number, i: number) => (names.length === 1 ? `Player ${i + 1}` : members.filter(m => m === member).length > 1 ? `${names[member]} (P${i + 1})` : names[member])
   const board = [
     ...members.map((member, i) => ({ member, name: who(member, i), color: COLORS[i], score: tallies[i]?.score ?? 0 })),
     ...Object.values(others).flat().map(p => ({ ...p, name: names[p.member], color: '#aaa' })),

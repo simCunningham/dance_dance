@@ -28,8 +28,8 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
   const [qr, setQr] = useState('')
   const [typed, setTyped] = useState('')
   const tv = useDelay()
-  const taken = song.names.length === 1 ? [] : Object.values(others).flat().map(p => p.member)
-  const room = Math.min(4, 9 - taken.length)
+  // Players may share a member, so nobody's pick blocks anyone else's.
+  const room = Math.min(4, 9 - Object.values(others).flat().length)
   const ready = members.every(m => m >= 0)
   const url = joinUrl(code)
   const [cx0, cy0, cx1, cy1] = cropOf(song)
@@ -53,7 +53,6 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
   }
 
   const pick = (member: number) => {
-    if (taken.includes(member) || members.includes(member)) return
     const next = members.map((m, i) => (i === active ? member : m))
     setMembers(next)
     const open = next.findIndex(m => m < 0)
@@ -61,10 +60,10 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
   }
 
   const label = (member: number) => {
-    const slot = members.indexOf(member)
+    const slots = members.flatMap((m, i) => (m === member ? [i] : []))
+    const slot = slots[0] ?? -1
     const mine = slot >= 0
-    const gone = taken.includes(member)
-    return { style: mine ? { borderColor: COLORS[slot], color: COLORS[slot] } : undefined, disabled: gone, text: song.names[member] + (mine ? ` · P${slot + 1}` : gone ? ' · taken' : '') }
+    return { style: mine ? { borderColor: COLORS[slot], color: COLORS[slot] } : undefined, text: song.names[member] + (mine ? ` · ${slots.map(i => `P${i + 1}`).join(' ')}` : '') }
   }
 
   return (
