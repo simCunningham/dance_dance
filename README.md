@@ -2,7 +2,7 @@
 
 A dance game you play in the browser with your webcam. Give it any dance video, such as a dance practice on YouTube, and it tracks every dancer in it, turns their moves into a routine, and scores you live as you copy the member you picked. Up to 4 players can share one camera, and other laptops or phones can join the same game for up to 9 players.
 
-Songs ready to play: What Is Love?, This Is For, Fancy, TT and More & More by TWICE (the 9 member practice, a solo cover by Lisa Rhee, and a single coach version).
+Songs ready to play: What Is Love?, This Is For, Fancy, TT and More & More by TWICE (the 9 member practice, a solo cover by Lisa Rhee, and a single coach version), and Mic Drop by BTS.
 
 ## Layout
 
