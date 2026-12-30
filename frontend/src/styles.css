@@ -134,3 +134,6 @@ p.start { background: var(--stage); font-size: 1.1rem; color: var(--mute); borde
 }
 .hint.delay { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .hint.delay button { min-width: 28px; height: 26px; padding: 0 8px; font-size: 0.85rem; background: var(--panel); }
+.lock { position: relative; font-size: 0.9rem; font-weight: 600; padding-bottom: 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lock i { position: absolute; left: 0; bottom: 0; height: 3px; border-radius: 2px; transition: width 0.1s; }
+.lock button { height: 26px; padding: 0 10px; font-size: 0.8rem; background: var(--panel); }

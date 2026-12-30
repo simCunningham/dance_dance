@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from 'react'
 import { COLORS, drawPose, type Pose } from './api'
 import { getCamera, getTracker, track } from './pose'
 
-type Props = { players: number; onFrame?: (poses: (Pose | null)[], aspect: number) => void }
+type Props = { players: number; claiming?: boolean; onFrame?: (poses: (Pose | null)[], aspect: number) => void }
 
-export default function CamView({ players, onFrame }: Props) {
+export default function CamView({ players, claiming = false, onFrame }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const frame = useRef(onFrame)
   const [status, setStatus] = useState('Starting camera…')
@@ -33,7 +33,7 @@ export default function CamView({ players, onFrame }: Props) {
       const c = canvas.current
       if (c && video && video.currentTime !== last) {
         last = video.currentTime
-        if (tracker) poses = track(tracker, video, players)
+        if (tracker) poses = track(tracker, video, players, claiming)
         if (c.width !== video.videoWidth) Object.assign(c, { width: video.videoWidth, height: video.videoHeight })
         const ctx = c.getContext('2d')!
         ctx.save()
@@ -47,7 +47,7 @@ export default function CamView({ players, onFrame }: Props) {
     }
     tick()
     return () => cancelAnimationFrame(raf)
-  }, [players])
+  }, [players, claiming])
 
   return (
     <div className="cam">

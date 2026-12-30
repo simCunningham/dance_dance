@@ -10,7 +10,13 @@ let camera: Promise<HTMLVideoElement> | undefined
 let tracker: Promise<PoseLandmarker> | undefined
 
 const create = (delegate: 'GPU' | 'CPU') =>
-  PoseLandmarker.createFromOptions({ wasmLoaderPath, wasmBinaryPath }, { baseOptions: { modelAssetPath: '/api/model', delegate }, runningMode: 'VIDEO', numPoses: 4 })
+  // minTrackingConfidence 1 makes the model look for people afresh in every frame. Its usual
+  // shortcut follows each skeleton from the previous frame, and when two people cross both
+  // skeletons can latch onto the same person, leaving the other one undetected for seconds.
+  PoseLandmarker.createFromOptions(
+    { wasmLoaderPath, wasmBinaryPath },
+    { baseOptions: { modelAssetPath: '/api/model', delegate }, runningMode: 'VIDEO', numPoses: 4, minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 1 },
+  )
 
 export const getTracker = () => (tracker ??= create('GPU').catch(() => create('CPU')))
 
@@ -31,15 +37,15 @@ const centre = (pose: Pose) => (pose[1][0] + pose[2][0] + pose[7][0] + pose[8][0
 
 export const fullBody = (pose: Pose | null) => !!pose && [1, 2, 7, 8, 11, 12].every(i => pose[i][2] > 0.5)
 
-type Look = { top: number[]; legs?: number[] }
+type Look = { top: number[]; legs?: number[]; head?: number[] }
 type Slot = { x: number; v: number; seen: number; look?: Look; n: number }
 
 // Players keep their slot (and so their member) by where they stand and by what they wear.
 // Position alone swaps people whenever they cross or one of them drops out of detection for a
 // moment, so each slot also learns the colours of its player's top and legs and matching leans
 // on those whenever they are known.
-const SAMPLE_W = 96
-const SAMPLE_H = 54
+const SAMPLE_W = 192
+const SAMPLE_H = 108
 const EMPTY = 2.5
 const LEARNED = 15
 // How much better (in summed colour distance) another assignment must fit, frame after frame,
@@ -47,7 +53,23 @@ const LEARNED = 15
 const SWAP_MARGIN = 0.08
 const SWAP_FRAMES = 4
 let sampler: CanvasRenderingContext2D | undefined
-let state: { players: number; slots: Slot[]; doubt: number } | undefined
+let state: { players: number; slots: Slot[]; doubt: number; locked: boolean[]; raise: { x: number; frames: number } | null } | undefined
+// Frames a raised hand must be held (about two thirds of a second) to claim a player number.
+const HOLD = 20
+
+// Hand above the head.
+const raised = (pose: Pose) => pose[0][2] > 0.5 && [5, 6].some(w => pose[w][2] > 0.5 && pose[w][1] < pose[0][1])
+
+// Which player number is waiting to be claimed (-1 when everyone is locked in), and how far
+// through holding a hand up the claimer is, from 0 to 1.
+// Forget who claimed which player number, to lock in again.
+export const resetLocks = () => {
+  if (!state) return
+  state.locked.fill(false)
+  state.raise = null
+}
+
+export const lockStatus = () => ({ next: state ? state.locked.indexOf(false) : 0, hold: state?.raise ? Math.min(1, state.raise.frames / HOLD) : 0 })
 
 function frame(video: HTMLVideoElement) {
   sampler ??= Object.assign(document.createElement('canvas'), { width: SAMPLE_W, height: SAMPLE_H }).getContext('2d', { willReadFrequently: true })!
@@ -86,20 +108,30 @@ function lookOf(pose: Pose, img: Uint8ClampedArray): Look | undefined {
   const legs: number[][] = []
   for (const [hip, knee] of [[7, 9], [8, 10]])
     if (pose[knee][2] > 0.5) for (const t of [0.2, 0.35, 0.5, 0.65, 0.8]) legs.push(lerp(pose[hip], pose[knee], t))
-  return { top: median(img, top), legs: legs.length ? median(img, legs) : undefined }
+  // Hair and head: around the nose and ears and a little above, which tells people apart even
+  // when they wear the same outfit.
+  const head: number[][] = []
+  const ears = [19, 20].filter(j => pose[j]?.[2] > 0.5)
+  if (pose[0][2] > 0.5 && ears.length) {
+    const size = Math.max(...ears.map(j => Math.hypot(pose[j][0] - pose[0][0], pose[j][1] - pose[0][1])), 0.01)
+    for (const j of [0, ...ears]) for (const [dx, dy] of [[0, -1.2], [0, -0.7], [-0.4, -0.9], [0.4, -0.9]]) head.push([pose[j][0] + dx * size, pose[j][1] + dy * size])
+  }
+  return { top: median(img, top), legs: legs.length ? median(img, legs) : undefined, head: head.length ? median(img, head) : undefined }
 }
 
 const gap = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 
 function lookGap(a: Look, b: Look) {
-  const top = gap(a.top, b.top)
-  return a.legs && b.legs ? (top + gap(a.legs, b.legs)) / 2 : top
+  const parts = [gap(a.top, b.top)]
+  if (a.legs && b.legs) parts.push(gap(a.legs, b.legs))
+  if (a.head && b.head) parts.push(gap(a.head, b.head))
+  return parts.reduce((x, y) => x + y) / parts.length
 }
 
 function blend(slot: Slot, look: Look) {
   const k = Math.max(0.03, 1 / (slot.n + 1))
   const mix = (old: number[] | undefined, now: number[] | undefined) => (old && now ? old.map((v, c) => v + (now[c] - v) * k) : (now ?? old))
-  slot.look = slot.look ? { top: mix(slot.look.top, look.top)!, legs: mix(slot.look.legs, look.legs) } : look
+  slot.look = slot.look ? { top: mix(slot.look.top, look.top)!, legs: mix(slot.look.legs, look.legs), head: mix(slot.look.head, look.head) } : look
   slot.n++
 }
 
@@ -114,6 +146,20 @@ function cost(slot: Slot, x: number, look: Look | undefined, now: number) {
   // Capped so clothes decide between people but an arm across the chest never drops a player.
   if (look && slot.look && slot.n >= LEARNED) c += Math.min(lookGap(look, slot.look) / 0.08, 1.5)
   return c
+}
+
+// The model sometimes returns two skeletons on one person (most often right after a crossing).
+// Keep only one, or the second would be handed to the other player's slot.
+function distinct(found: Pose[]) {
+  const keep: Pose[] = []
+  const torso = (p: Pose) => [1, 2, 7, 8].map(i => p[i])
+  const strength = (p: Pose) => torso(p).reduce((sum, q) => sum + q[2], 0)
+  for (const pose of [...found].sort((a, b) => strength(b) - strength(a))) {
+    const size = Math.hypot(pose[1][0] - pose[7][0], pose[1][1] - pose[7][1]) || 0.1
+    const same = keep.some(k => torso(k).every((q, n) => Math.hypot(q[0] - torso(pose)[n][0], q[1] - torso(pose)[n][1]) < 0.35 * size))
+    if (!same) keep.push(pose)
+  }
+  return keep
 }
 
 // Tries every way to give each slot one detection (or none) and keeps the cheapest.
@@ -138,18 +184,20 @@ function assign(costs: number[][], slots: number, found: number) {
   return best.pick
 }
 
-export function track(landmarker: PoseLandmarker, video: HTMLVideoElement, players: number) {
+export function track(landmarker: PoseLandmarker, video: HTMLVideoElement, players: number, claiming = false) {
   const now = performance.now()
   if (state?.players !== players)
-    state = { players, doubt: 0, slots: Array.from({ length: players }, (_, i) => ({ x: (i + 0.5) / players, v: 0, seen: -Infinity, n: 0 })) }
+    state = { players, doubt: 0, locked: Array(players).fill(false), raise: null, slots: Array.from({ length: players }, (_, i) => ({ x: (i + 0.5) / players, v: 0, seen: -Infinity, n: 0 })) }
   const { slots } = state
-  const found = landmarker.detectForVideo(video, now).landmarks.map(l => JOINTS.map(j => [1 - l[j].x, l[j].y, l[j].visibility ?? 0] as Point))
+  const found = distinct(landmarker.detectForVideo(video, now).landmarks.map(l => JOINTS.map(j => [1 - l[j].x, l[j].y, l[j].visibility ?? 0] as Point)))
+  record(now, found)
   if (!found.length) return slots.map(() => null)
   const img = frame(video)
   const xs = found.map(centre)
   const looks = found.map(pose => lookOf(pose, img))
   const clear = xs.map((x, i) => xs.every((y, k) => k === i || Math.abs(x - y) > 0.15))
-  const costs = found.map((_, i) => slots.map(slot => cost(slot, xs[i], looks[i], now)))
+  // A locked-in player wins a tie with a slot nobody has claimed.
+  const costs = found.map((_, i) => slots.map((slot, j) => cost(slot, xs[i], looks[i], now) + (state!.locked[j] ? 0 : 0.05)))
   let pick = assign(costs, slots.length, found.length)
 
   // Position can be fooled for good when people cross: once the wrong person is on a slot,
@@ -179,6 +227,32 @@ export function track(landmarker: PoseLandmarker, video: HTMLVideoElement, playe
     }
   } else state.doubt = 0
 
+  // Lock-in: in the lobby each player in turn holds a hand up to claim their player number.
+  // That person goes on the slot whatever the tracker thought, and their look is learned
+  // fresh from them, so from then on the slot follows that person.
+  const fresh = new Set<number>()
+  const next = state.locked.indexOf(false)
+  if (claiming && next >= 0) {
+    const hands = found.map((_, i) => i).filter(i => raised(found[i]) && !state!.locked.some((l, k) => l && pick[k] === i))
+    if (hands.length === 1) {
+      const i = hands[0]
+      state.raise = state.raise && Math.abs(state.raise.x - xs[i]) < 0.1 ? { x: xs[i], frames: state.raise.frames + 1 } : { x: xs[i], frames: 1 }
+      if (state.raise.frames >= HOLD) {
+        // Whichever slot had this person gives them up, forgets their clothes and looks for its
+        // own player afresh.
+        pick.forEach((p, k) => {
+          if (p === i && k !== next) Object.assign(slots[k], { seen: -Infinity, v: 0, look: undefined, n: 0 })
+        })
+        pick = pick.map(p => (p === i ? -1 : p))
+        pick[next] = i
+        Object.assign(slots[next], { look: undefined, n: 0, v: 0 })
+        state.locked[next] = true
+        state.raise = null
+        fresh.add(next)
+      }
+    } else state.raise = null
+  }
+
   return slots.map((slot, j) => {
     const i = pick[j]
     if (i < 0) return null
@@ -190,7 +264,27 @@ export function track(landmarker: PoseLandmarker, video: HTMLVideoElement, playe
     // Only learn colours when this player stands clear of everyone else and still looks like
     // themselves, so neither a crossing nor a swap teaches a slot someone else's clothes.
     const look = looks[i]
-    if (look && clear[i] && (slot.n < LEARNED || lookGap(look, slot.look!) < 0.1)) blend(slot, look)
+    // Right after a lock-in the player is the one with a hand up, so learn them even if close to others.
+    const claimed = state!.locked[j] && slot.n < LEARNED && (fresh.has(j) || raised(found[i]))
+    if (look && (clear[i] || claimed) && (slot.n < LEARNED || lookGap(look, slot.look!) < 0.1)) blend(slot, look)
     return found[i]
   })
 }
+
+// Add ?log to the address to keep the last 90 seconds of what the camera saw, and press L to
+// save it as a file, so a mix-up can be replayed and fixed exactly.
+const LOG = typeof location !== 'undefined' && new URLSearchParams(location.search).has('log')
+const log: { t: number; found: Pose[]; players: number }[] = []
+
+function record(t: number, found: Pose[]) {
+  if (!LOG) return
+  log.push({ t, found: found.map(p => p.map(q => q.map(v => Math.round(v * 1000) / 1000) as Point)), players: state?.players ?? 0 })
+  while (log.length && log[0].t < t - 90000) log.shift()
+}
+
+if (LOG)
+  addEventListener('keydown', e => {
+    if (e.key !== 'l' && e.key !== 'L') return
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([JSON.stringify(log)])), download: `tracking-${Date.now()}.json` })
+    a.click()
+  })

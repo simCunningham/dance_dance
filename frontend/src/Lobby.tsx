@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { COLORS, cropOf, joinUrl, videoUrl, type Song } from './api'
 import CamView from './CamView'
 import DelayControl, { useDelay } from './Delay'
-import { fullBody } from './pose'
+import { fullBody, lockStatus, resetLocks } from './pose'
 import type { Player } from './room'
 
 type Props = {
@@ -24,6 +24,7 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
   const [active, setActive] = useState(0)
   const [size, setSize] = useState([16, 9])
   const [visible, setVisible] = useState(0)
+  const [lock, setLock] = useState({ next: 0, hold: 0 })
   const [qr, setQr] = useState('')
   const [typed, setTyped] = useState('')
   const tv = useDelay()
@@ -127,13 +128,27 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
       <aside>
         <section className="check">
           <h2>Camera check</h2>
-          <CamView players={members.length} onFrame={poses => {
+          <CamView players={members.length} claiming onFrame={poses => {
             const count = poses.filter(fullBody).length
             if (count !== visible) setVisible(count)
+            const now = lockStatus()
+            const hold = Math.round(now.hold * 10) / 10
+            if (now.next !== lock.next || hold !== lock.hold) setLock({ next: now.next, hold })
           }} />
           <p className={visible >= members.length ? 'ok' : 'warn'}>
-            {visible} of {members.length} {members.length > 1 ? 'players' : 'player'} in full view. Stand back until your head and feet both show{members.length > 1 ? ', in player order from left to right' : ''}.
+            {visible} of {members.length} {members.length > 1 ? 'players' : 'player'} in full view. Stand back until your head and feet both show.
           </p>
+          {lock.next >= 0 && lock.next < members.length ? (
+            <p className="lock" style={{ color: COLORS[lock.next] }}>
+              Player {lock.next + 1}{members[lock.next] >= 0 ? ` (${song.names[members[lock.next]]})` : ''}: hold a hand above your head to lock in
+              <i style={{ width: `${lock.hold * 100}%`, background: COLORS[lock.next] }} />
+            </p>
+          ) : (
+            <p className="lock ok">
+              Everyone is locked in. The game follows each of you the whole song, even when you cross.
+              <button onClick={resetLocks}>Redo</button>
+            </p>
+          )}
           <DelayControl {...tv} />
         </section>
         <section className="room">
