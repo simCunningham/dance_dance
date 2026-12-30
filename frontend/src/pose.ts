@@ -50,13 +50,13 @@ function store() {
   }
 }
 
-// Which player number is waiting to be claimed (-1 when everyone is locked in), and how far
-// through holding a hand up the claimer is, from 0 to 1.
-export const lockStatus = () => ({ next: players?.next ?? 0, hold: players?.hold ?? 0 })
+// Which player number is waiting to be claimed (-1 when everyone is locked in), how far through
+// holding a hand up the claimer is, from 0 to 1, and which player numbers are claimed.
+export const lockStatus = () => ({ next: players?.next ?? 0, hold: players?.hold ?? 0, locked: players?.locked ?? [] })
 
-// Forget who claimed which player number, to lock in again.
-export function resetLocks() {
-  players?.resetLocks()
+// Forget who claimed a player number, so that someone else can.
+export function resetLock(player: number) {
+  players?.resetLocks(player)
   if (players) store()
 }
 

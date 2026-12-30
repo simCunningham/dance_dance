@@ -3,8 +3,9 @@
 // that identity and nobody else, wherever they move, also after leaving and coming back.
 //
 // A player number nobody has claimed borrows someone in view, so the camera check works and the
-// game can be played without locking in. Once the song starts it keeps that person too. One whose
-// owner is gone is lent to someone who might be them, so nobody dances without a figure.
+// game can be played without locking in. Once the song starts that person is locked in too. In the
+// lobby, a number whose owner is gone is lent to someone else in view, who can claim it with a raised
+// hand. In a song nobody new becomes a player by walking through.
 //
 // No browser dependencies: the replay test bench (tools/replay.ts) runs this same code.
 import type { Pose } from './api'
@@ -14,6 +15,10 @@ import { Identities, type Detection, type Saved } from './identity'
 export const HOLD = 700
 // In the lobby, an unclaimed player number lets go of someone out of view this long.
 const RELEASE = 3000
+// In a song, how long someone must be in view to take a player number that nobody has, in ms.
+const STAYS = 4000
+// In the lobby, how long a player must be away before just anyone can stand in for them, in ms.
+const LEFT = 10000
 
 // Hand above the head and elbow above the shoulder, so that touching your hair does not count.
 const raised = (pose: Pose) => pose[0][2] > 0.5 && [5, 6].some(w => pose[w][2] > 0.5 && pose[w][1] < pose[0][1] && pose[w - 2][1] < pose[w - 4][1])
@@ -28,6 +33,9 @@ export class Players {
   // Who each player number follows now: its owner, or someone standing in for them.
   slots: number[]
   private seen = new Map<number, number>()
+  // When each identity last came into view.
+  private since = new Map<number, number>()
+  private lobby = true
   private raise: { id: number; since: number; held: number } | null = null
   // The player number waiting to be claimed, or -1 when all are. When someone in the lobby has no
   // number of their own, that can be one whose owner is gone.
@@ -56,18 +64,19 @@ export class Players {
     return this.raise ? Math.min(1, this.raise.held / HOLD) : 0
   }
 
-  resetLocks() {
-    this.owners.fill(0)
-    this.slots.fill(0)
+  // Lets go of one player number, or all of them, for the next raised hand to claim.
+  resetLocks(player?: number) {
+    for (let k = 0; k < this.players; k++) if (player === undefined || k === player) this.owners[k] = this.slots[k] = 0
     this.raise = null
-    this.next = 0
+    this.next = this.owners.indexOf(0)
   }
 
   update(found: Detection[], now: number, claiming: boolean) {
     const ids = this.identities.update(found, now)
     for (const [gone, kept] of this.identities.merged) this.rename(gone, kept)
-    ids.forEach(id => id && this.seen.set(id, now))
     const gone = (id: number) => now - (this.seen.get(id) ?? -Infinity) > RELEASE
+    ids.forEach(id => id && gone(id) && this.since.set(id, now))
+    ids.forEach(id => id && this.seen.set(id, now))
 
     this.next = this.owners.indexOf(0)
     if (claiming && this.next < 0 && ids.some(id => id && !this.owners.includes(id))) this.next = this.owners.findIndex(gone)
@@ -85,24 +94,36 @@ export class Players {
       }
     } else this.raise = null
 
-    // Owners come first. Whoever stands in keeps the number until its owner is back or they leave;
-    // in a song, a number without an owner stays with whoever it started with.
+    // Starting a song locks in whoever an unclaimed number shows, so that nobody else becomes a
+    // player halfway, whoever walks through.
+    if (!claiming && this.lobby) this.owners = this.owners.map((id, k) => id || this.slots[k])
+    this.lobby = claiming
+    // Owners come first. Whoever stands in for one keeps the number until the owner is back, or in
+    // the lobby until they leave.
     this.slots = this.slots.map((id, k) => {
       const owner = this.owners[k]
       if (owner && !gone(owner)) return owner
-      const keeps = id && !this.owners.includes(id) && (!gone(id) || (!claiming && !owner))
-      return keeps ? id : 0
+      return id && !this.owners.includes(id) && (!claiming || !gone(id)) ? id : 0
     })
+    // In a song nobody new can stand in for a player who left, and a number that nobody has only goes
+    // to someone who stays: others are just passing by.
+    const open = (k: number) => !this.slots[k] && (claiming || !this.owners[k])
     const free = found
-      .map((d, i) => ({ id: ids[i], x: centre(d) }))
-      .filter(d => d.id && !this.slots.includes(d.id) && !this.owners.includes(d.id))
+      .map((d, i) => ({ id: ids[i], x: centre(d), size: d.box[3] - d.box[1] }))
+      .filter(d => d.id && !this.slots.includes(d.id) && !this.owners.includes(d.id) && (claiming || now - this.since.get(d.id)! > STAYS))
+      .sort((a, b) => b.size - a.size)
+      .slice(0, this.slots.filter((_, k) => open(k)).length)
       .sort((a, b) => a.x - b.x)
     this.slots = this.slots.map((id, k) => {
-      if (id) return id
-      // Nobody seen side by side with the owner can stand in for them, for they are someone else.
-      // Anyone else may well be the owner, not recognised.
-      const i = free.findIndex(d => !this.owners[k] || !this.identities.apart(d.id, this.owners[k]))
-      return i >= 0 ? free.splice(i, 1)[0].id : this.owners[k]
+      const owner = this.owners[k]
+      // Someone seen side by side with the owner is not them, so they only stand in once the owner has
+      // been away a while, as when other people play the next song. Anyone else may well be the owner,
+      // not recognised.
+      const i = open(k) ? free.findIndex(d => !owner || now - (this.seen.get(owner) ?? -Infinity) > LEFT || !this.identities.apart(d.id, owner)) : -1
+      if (i < 0) return id || owner
+      const taker = free.splice(i, 1)[0].id
+      if (!claiming) this.owners[k] = taker
+      return taker
     })
 
     const poses = this.slots.map(id => (id ? (found[ids.indexOf(id)]?.pose ?? null) : null))
@@ -116,6 +137,7 @@ export class Players {
     this.owners = once(this.owners)
     this.slots = once(this.slots)
     this.seen.set(kept, Math.max(this.seen.get(gone) ?? -Infinity, this.seen.get(kept) ?? -Infinity))
+    this.since.set(kept, Math.min(this.since.get(gone) ?? Infinity, this.since.get(kept) ?? Infinity))
     if (this.raise?.id === gone) this.raise.id = kept
   }
 }

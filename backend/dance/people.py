@@ -11,7 +11,12 @@ from .tracking import BODY_URL, DEVICE, fetch
 
 CONF = 0.4
 SIZE = 640
-MOST = 6
+MOST = 8
+# Pets are sometimes taken for people. Anyone found without a clear face and shoulders, or found
+# with little certainty, is checked with a model that knows animals too.
+ANIMALS_URL = "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11m.pt"
+PERSON, ANIMALS = 0, list(range(14, 24))
+CERTAIN = 0.7
 # The model's joints in the game's order (see JOINTS in api.py): nose, then right/left pairs down
 # the body. Left and right are as the player's mirror image shows them.
 BODY = [0, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15]
@@ -33,11 +38,34 @@ def to_pose(points, width, height):
     return [[round(float(v), 4) for v in q] for q in pose]
 
 
+def overlap(box, boxes):
+    """How well a box fits the best of some others, 0 to 1."""
+    if not len(boxes):
+        return 0.0
+    w = np.clip(np.minimum(boxes[:, 2], box[2]) - np.maximum(boxes[:, 0], box[0]), 0, None)
+    h = np.clip(np.minimum(boxes[:, 3], box[3]) - np.maximum(boxes[:, 1], box[1]), 0, None)
+    area = (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1])
+    return float((w * h / (area + (box[2] - box[0]) * (box[3] - box[1]) - w * h)).max())
+
+
 class People:
     def __init__(self):
         self.body = YOLO(fetch(BODY_URL))
+        self.kinds = YOLO(fetch(ANIMALS_URL))
         self.looks = Looks(DEVICE)
         self.lock = threading.Lock()
+
+    def human(self, frame, result):
+        """Which of the people found are people, not animals."""
+        boxes, points = result.boxes.xyxy.cpu().numpy(), result.keypoints.data.cpu().numpy()
+        certain = (result.boxes.conf.cpu().numpy() > CERTAIN) & (points[:, [0, 5, 6], 2] > 0.5).all(1) if len(boxes) else np.zeros(0, bool)
+        if certain.all():
+            return certain
+        seen = self.kinds.predict(frame, conf=0.25, imgsz=320, device=DEVICE, classes=[PERSON, *ANIMALS], verbose=False)[0].boxes
+        kinds, where = seen.cls.cpu().numpy(), seen.xyxy.cpu().numpy()
+        animal = [overlap(b, where[kinds != PERSON]) for b in boxes]
+        person = [overlap(b, where[kinds == PERSON]) for b in boxes]
+        return certain | np.array([a < 0.5 or a < p for a, p in zip(animal, person)])
 
     def __call__(self, frames):
         """BGR frames of one size -> for each, a list of {pose, box, look}; x is mirrored, 0 to 1."""
@@ -47,7 +75,8 @@ class People:
             for frame, r in zip(frames, results):
                 h, w = frame.shape[:2]
                 people = []
-                for box, points in zip(r.boxes.xyxy.cpu().numpy(), r.keypoints.data.cpu().numpy()):
+                human = self.human(frame, r)
+                for box, points in zip(r.boxes.xyxy.cpu().numpy()[human], r.keypoints.data.cpu().numpy()[human]):
                     x1, y1, x2, y2 = np.clip(box, 0, [w, h, w, h]).round().astype(int)
                     if x2 - x1 < 8 or y2 - y1 < 16:
                         continue

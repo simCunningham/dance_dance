@@ -55,7 +55,7 @@ npm run dev
 
 Open http://localhost:5173.
 
-1. The host picks a song. Choose how many players share this camera (1 to 4) and pick a member for each, on the reference frame or the name buttons. Each player in turn holds a hand above their head to lock in their player number, and keeps it wherever they move.
+1. The host picks a song. Choose how many players share this camera (1 to 4) and pick a member for each, on the reference frame or the name buttons. Each player in turn holds a hand above their head to lock in their player number, and keeps it wherever they move. For the next song, **Redo player** frees one number for someone new to claim; the others stay locked in. People who are not playing can watch or walk through: nobody new becomes a player during a song.
 2. The camera check shows when everyone is in full view. Press Start.
 3. The video plays with each player's member outlined. Every second each player gets Perfect, Good, OK or Miss from how closely their arms and legs match the member's, and combos add bonus points. Moments when the member is hidden are not scored.
 4. The results show scores, rating counts, a timeline of the song and each member's best score on this browser.
@@ -132,7 +132,7 @@ Current: What Is Love 98.9%, TT 94.6%, This Is For 93.9%, Fancy 89.8% (94.4% ove
 
 ## Who is who on camera
 
-The game server finds everyone in each camera picture (`backend/dance/people.py`) and describes how they look (`reid.py`). `frontend/src/identity.ts` gives each person a lasting identity from their looks, not their position, and `players.ts` ties identities to player numbers when a hand is raised in the lobby. People seen are remembered in the browser's local storage until an hour after the last game. Camera pictures only go to this server and are not kept unless you record.
+The game server finds everyone in each camera picture (`backend/dance/people.py`) and describes how they look (`reid.py`). Pets are left out: anyone found without a clear face and shoulders is checked with a second model that knows animals. `frontend/src/identity.ts` gives each person a lasting identity from their looks, not their position, and `players.ts` ties identities to player numbers when a hand is raised in the lobby. People seen are remembered in the browser's local storage until an hour after the last game. Camera pictures only go to this server and are not kept unless you record.
 
 **Record camera** saves a session to `recordings/<date_time>/` (not in git). After changing any tracking code, run every recording through it:
 

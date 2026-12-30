@@ -13,18 +13,37 @@ import type { Pose } from './api'
 
 export type Box = [number, number, number, number]
 export type Detection = { pose: Pose; box: Box; look: string }
-export type Saved = { id: number; looks: string[]; apart?: number[] }
+export type Saved = { id: number; looks: string[]; apart?: number[]; others?: number }
 
 type Look = Float32Array
 // `together` counts the pictures each other person was in as well: those are proven to be different
 // people. `same` counts how often someone never seen together with this person looked just like them.
-type Person = { id: number; gallery: { look: Look; raw: string }[]; frames: number; seen: number; together: Map<number, number>; same: Map<number, number> }
+// `others` is how alike the people seen beside them are to them.
+// `proof` is how many more clearly fitting pictures someone who came back needs before anything is
+// learned from them. Until then the real person can still walk in and be recognised instead.
+type Person = { id: number; gallery: { look: Look; raw: string }[]; frames: number; seen: number; together: Map<number, number>; same: Map<number, number>; proof: number; others: number }
+// `tries` adds up how well a track without an identity fits everyone, since it lost or never had one.
 // `was` is who the track clearly was when last seen, if it has been followed without a doubt since.
-type Track = { id: number; sure: boolean; was: number; box: Box; look: Look; seen: number; scores: Map<number, number>; clear: { look: Look; raw: string }[] }
+type Track = { id: number; sure: boolean; was: number; box: Box; look: Look; seen: number; scores: Map<number, number>; clear: { look: Look; raw: string }[]; tries: { t: number; sums: Map<number, number>; n: number } }
 
 // How alike a track must be to someone's gallery to be recognised as them. On recordings the
 // same person scores about 0.85 and different people about 0.6.
 const SAME = 0.69
+// Someone who has been out of view may be a stranger in similar clothes, who can reach that for a
+// moment. To be taken for a person who left, one must fit them better than others in the room do: by
+// STEADY for a while, or by SURE at once. In daylight people look less alike than in the evening.
+const AWAY = 1000 // ms
+const STEADY = 0.11
+const SURE = 0.15
+const LEAST = 0.62
+// Nothing is learned from them until they fit by this much, CONFIRM times.
+const PROOF = 0.19
+const OTHERS = 0.58 // how alike others are to someone never seen beside anybody
+const MOST = 0.61 // and the most this counts for
+// Someone who comes this close to that gets longer to prove it before they count as new.
+const MAYBE = 0.07
+const WAIT = 4
+const WHILE = 900 // ms
 // Someone followed without a break may look this different (an unusual pose) and stay themselves.
 // Someone partly hidden may too: the picture of them is mostly of whoever is in front, so they
 // are matched to whichever missing person fits best, until they are clear enough to be sure.
@@ -47,7 +66,6 @@ const REMEMBER = 12 // most people saved
 const APART = 5 // pictures two people must share to be proven different
 // Close to the camera and standing back, someone looks so different that they can end up as two
 // people. Once one of them clearly fits both, this often, they are made one again.
-const MERGE = 0.8
 const RECENT = 10000 // ms: someone partly hidden is matched loosely only to people seen this recently
 
 const area = (b: Box) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1])
@@ -90,6 +108,8 @@ function remember(person: Person, look: Look, raw: string) {
   gallery.splice(drop, 1)
 }
 
+const enough = (p: Person, more: number) => Math.max(LEAST, Math.min(MOST, p.others) + more)
+
 // The best way to give rows different columns, where gain <= 0 means "not possible".
 function match(gain: number[][]) {
   const best = { total: -1, pick: [] as number[] }
@@ -123,7 +143,7 @@ export class Identities {
   merged: [number, number][] = []
 
   constructor(saved: Saved[] = []) {
-    this.people = saved.map(p => ({ id: p.id, gallery: p.looks.map(raw => ({ raw, look: decode(raw) })), frames: 1000, seen: -Infinity, together: new Map((p.apart ?? []).map(id => [id, APART])), same: new Map() }))
+    this.people = saved.map(p => ({ id: p.id, gallery: p.looks.map(raw => ({ raw, look: decode(raw) })), frames: 1000, seen: -Infinity, together: new Map((p.apart ?? []).map(id => [id, APART])), same: new Map(), proof: CONFIRM, others: p.others ?? OTHERS }))
     this.next = Math.max(0, ...saved.map(p => p.id)) + 1
   }
 
@@ -131,7 +151,7 @@ export class Identities {
   save(keep: number[] = []): Saved[] {
     const kept = this.people.filter(p => keep.includes(p.id))
     const others = this.people.filter(p => !keep.includes(p.id) && p.frames > 30).slice(-Math.max(0, REMEMBER - kept.length))
-    return [...kept, ...others].map(p => ({ id: p.id, looks: p.gallery.map(g => g.raw), apart: [...p.together].filter(([, n]) => n >= APART).map(([id]) => id) }))
+    return [...kept, ...others].map(p => ({ id: p.id, looks: p.gallery.map(g => g.raw), others: p.others, apart: [...p.together].filter(([, n]) => n >= APART).map(([id]) => id) }))
   }
 
   private different(a: Person, b: Person) {
@@ -151,12 +171,13 @@ export class Identities {
       const person = this.people.find(p => p.id === t.id)
       if (!person || !t.sure) continue
       const was = t.was
-      t.was = person.id
+      t.was = person.proof ? 0 : person.id
+      if (person.proof) continue
       for (const other of this.people) {
         if (other === person || this.tracks.some(o => o !== t && o.id === other.id) || this.different(person, other)) continue
         // Followed all along while turning from one into the other, or clearly fitting both.
         if (other.id !== was) {
-          if (score(other, t.look) < MERGE) continue
+          if (score(other, t.look) < enough(other, PROOF)) continue
           person.same.set(other.id, (person.same.get(other.id) ?? 0) + 1)
           if (person.same.get(other.id)! < CONFIRM) continue
         }
@@ -196,7 +217,7 @@ export class Identities {
     const tracks = found.map((d, i): Track => {
       const before = links[i] >= 0 ? old[links[i]] : undefined
       if (before && (crowded[i] || iou(d.box, before.box) < 0.5)) before.was = 0
-      return before ? Object.assign(before, { box: d.box, look: looks[i], seen: now }) : { id: 0, sure: false, was: 0, box: d.box, look: looks[i], seen: now, scores: new Map(), clear: [] }
+      return before ? Object.assign(before, { box: d.box, look: looks[i], seen: now }) : { id: 0, sure: false, was: 0, box: d.box, look: looks[i], seen: now, scores: new Map(), clear: [], tries: { t: now, sums: new Map(), n: 0 } }
     })
     this.tracks = [...tracks, ...old.filter(t => !tracks.includes(t))]
 
@@ -209,17 +230,29 @@ export class Identities {
         const before = t.scores.get(p.id) ?? raw[k]
         t.scores.set(p.id, before + (raw[k] - before) * SMOOTH)
       })
+      if (t.id) t.tries = { t: now, sums: new Map(), n: 0 }
+      else if (!crowded[i]) {
+        t.tries.n++
+        this.people.forEach((p, k) => t.tries.sums.set(p.id, (t.tries.sums.get(p.id) ?? 0) + raw[k]))
+      }
     })
 
     const people = this.people
     const gain = (t: Track, p: Person, hidden: boolean) => {
       const s = t.scores.get(p.id)!
       const follows = t.id === p.id
+      if (!follows && now - p.seen > AWAY && s < enough(p, SURE)) {
+        const { t: from, sums, n } = t.tries
+        if (n < 3 || now - from < WHILE || (sums.get(p.id) ?? 0) / n < enough(p, STEADY)) return 0
+        return s - STAY + 0.05
+      }
       return s > ((hidden && now - p.seen < RECENT) || (follows && t.sure) ? STAY : SAME) ? s - STAY + 0.05 + (follows ? FOLLOWED : 0) : 0
     }
     const picks = match(tracks.map((t, i) => people.map(p => gain(t, p, crowded[i]) * (blended[i] ? 0.3 : 1))))
     tracks.forEach((t, i) => {
       const id = picks[i] >= 0 ? people[picks[i]].id : 0
+      const back = people[picks[i]]
+      if (back && t.id !== id && now - back.seen > AWAY) back.proof = CONFIRM
       t.sure = id > 0 && (!crowded[i] || (t.sure && t.id === id))
       t.id = id
       if (crowded[i]) return
@@ -227,8 +260,9 @@ export class Identities {
         // Someone bent over at the edge of the shot is no basis for a new identity: wait for a face and shoulders.
         if ([0, 1, 2].some(j => found[i].pose[j][2] < 0.5)) return
         t.clear.push({ look: looks[i], raw: found[i].look })
-        if (t.clear.length < CONFIRM) return
-        const person: Person = { id: this.next++, gallery: [], frames: 0, seen: now, together: new Map(), same: new Map() }
+        const maybe = this.people.some(p => !tracks.some(o => o.id === p.id) && (t.tries.sums.get(p.id) ?? 0) / t.tries.n > enough(p, STEADY) - MAYBE)
+        if (t.clear.length < CONFIRM * (maybe ? WAIT : 1)) return
+        const person: Person = { id: this.next++, gallery: [], frames: 0, seen: now, together: new Map(), same: new Map(), proof: 0, others: OTHERS }
         for (const c of t.clear) remember(person, c.look, c.raw)
         this.people = [...this.people, person]
         t.id = person.id
@@ -239,13 +273,23 @@ export class Identities {
       person.frames++
       // Learn this look, unless it is as much like someone proven to be a different person.
       const own = score(person, looks[i])
+      if (person.proof) {
+        if (own > enough(person, PROOF)) person.proof--
+        return
+      }
       if (this.people.every(p => p === person || !this.different(p, person) || score(p, looks[i]) < own - 0.05)) remember(person, looks[i], found[i].look)
     })
     for (const t of tracks) {
       const person = this.people.find(p => p.id === t.id)
       if (!person) continue
       person.seen = now
-      if (t.sure) for (const o of tracks) if (o !== t && o.id && o.sure) person.together.set(o.id, (person.together.get(o.id) ?? 0) + 1)
+      if (!t.sure || person.proof) continue
+      for (const o of tracks) {
+        const other = this.people.find(p => p.id === o.id)
+        if (o === t || !o.sure || !other || other.proof) continue
+        person.together.set(o.id, (person.together.get(o.id) ?? 0) + 1)
+        if (this.different(person, other) && t.scores.has(o.id)) other.others += (t.scores.get(o.id)! - other.others) * 0.02
+      }
     }
     this.merge(tracks.filter((_, i) => !crowded[i]))
     return tracks.map(t => t.id)
