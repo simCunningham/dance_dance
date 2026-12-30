@@ -42,12 +42,20 @@ export class Players {
   next = 0
 
   constructor(
-    readonly players: number,
+    public players: number,
     saved?: PlayersState,
   ) {
     this.identities = new Identities(saved?.people)
     this.owners = Array.from({ length: players }, (_, k) => (saved?.locked[k] ? saved.slots[k] : 0))
     this.slots = Array.from({ length: players }, (_, k) => saved?.slots[k] ?? 0)
+    this.letGo()
+  }
+
+  // A player number can't belong to someone who will not be recognised.
+  private letGo() {
+    const known = (id: number) => (this.identities.knows(id) ? id : 0)
+    this.owners = this.owners.map(known)
+    this.slots = this.slots.map(known)
     this.next = this.owners.indexOf(0)
   }
 
@@ -64,6 +72,16 @@ export class Players {
     return this.raise ? Math.min(1, this.raise.held / HOLD) : 0
   }
 
+  // More or fewer people play: the others keep their number.
+  resize(players: number) {
+    this.players = players
+    const fit = (list: number[]) => Array.from({ length: players }, (_, k) => list[k] ?? 0)
+    this.owners = fit(this.owners)
+    this.slots = fit(this.slots)
+    this.raise = null
+    this.next = this.owners.indexOf(0)
+  }
+
   // Lets go of one player number, or all of them, for the next raised hand to claim.
   resetLocks(player?: number) {
     for (let k = 0; k < this.players; k++) if (player === undefined || k === player) this.owners[k] = this.slots[k] = 0
@@ -72,6 +90,11 @@ export class Players {
   }
 
   update(found: Detection[], now: number, claiming: boolean) {
+    // Back in the lobby after a song: whoever can't be known by their face raises a hand again.
+    if (claiming && !this.lobby) {
+      this.identities.forgetClothes()
+      this.letGo()
+    }
     const ids = this.identities.update(found, now)
     for (const [gone, kept] of this.identities.merged) this.rename(gone, kept)
     const gone = (id: number) => now - (this.seen.get(id) ?? -Infinity) > RELEASE

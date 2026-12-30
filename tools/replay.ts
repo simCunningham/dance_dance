@@ -28,10 +28,12 @@ const seconds = (t: number) => `${(t / 1000).toFixed(1)}s`
 // When Redo was pressed: locks only ever let go by that.
 const redos = seen.filter((e, i) => i && e.locked && !e.locked.some(Boolean) && seen[i - 1].locked?.some(Boolean)).map(e => e.t)
 
-type Options = { reload?: number; saved?: PlayersState; players?: number; lobby?: (t: number) => boolean }
+type Options = { reload?: number; saved?: PlayersState; players?: number; lobby?: (t: number) => boolean; before?: Row[] }
 
-function play(rows: Row[], { reload = Infinity, saved, players: number = count, lobby = claimingAt }: Options = {}) {
+// `before` is a song they danced first.
+function play(rows: Row[], { reload = Infinity, saved, players: number = count, lobby = claimingAt, before = [] }: Options = {}) {
   let players = new Players(number, saved)
+  for (const r of before) players.update(r.people, r.t - 1e6, r.t < 14000)
   return rows.map((r, i) => {
     if (r.t >= reload && rows[i - 1]?.t < reload) players = new Players(number, JSON.parse(JSON.stringify(players.save())) as PlayersState)
     if (i && lobby === claimingAt && redos.some(t => t > rows[i - 1].t && t <= r.t)) players.resetLocks()
@@ -40,12 +42,16 @@ function play(rows: Row[], { reload = Infinity, saved, players: number = count, 
   })
 }
 
-// Each real person's identity is the one they were given most; every other one is a mistake.
+// Each real person's identity is the one they were given most; every other one is a mistake. Only
+// a new song may bring new identities, so each is counted on its own (`who` + 10 per song before).
 function check(rows: Row[], out: ReturnType<typeof play>, lobby = claimingAt, playing = [0, 1]) {
+  let song = 0
+  const songs = rows.map((r, k) => (k && lobby(r.t) && !lobby(rows[k - 1].t) ? ++song : song))
   const tally = new Map<number, Map<number, number>>()
   rows.forEach((r, k) => r.truth.forEach((who, i) => {
     if (who < 0 || !out[k].ids[i]) return
-    const m = tally.get(who) ?? tally.set(who, new Map()).get(who)!
+    const key = who + 10 * songs[k]
+    const m = tally.get(key) ?? tally.set(key, new Map()).get(key)!
     m.set(out[k].ids[i], (m.get(out[k].ids[i]) ?? 0) + 1)
   }))
   const real = new Map([...tally].map(([who, m]) => [who, [...m].sort((a, b) => b[1] - a[1])[0][0]]))
@@ -64,9 +70,9 @@ function check(rows: Row[], out: ReturnType<typeof play>, lobby = claimingAt, pl
       if (!out[k].slots.includes(out[k].ids[i])) missing.push(`${seconds(r.t)} person ${who} (#${out[k].ids[i]}), players ${out[k].slots.map(s => `#${s}`).join(' ')}`)
     }
     if (!out[k].ids[i]) unnamed++
-    else if (out[k].ids[i] !== real.get(who)) wrong.push(`${seconds(r.t)} person ${who} as #${out[k].ids[i]}`)
+    else if (out[k].ids[i] !== real.get(who + 10 * songs[k])) wrong.push(`${seconds(r.t)} person ${who} as #${out[k].ids[i]}`)
   }))
-  const distinct = new Set(real.values()).size === real.size
+  const distinct = new Set([...real].map(([key, id]) => `${Math.floor(key / 10)} ${id}`)).size === real.size
   // During the song, a player's figure on someone else than the person it is on most.
   const figures = out[0].slots.map((_, j) => rows.flatMap((r, k) => (lobby(r.t) ? [] : r.truth.filter((who, i) => who >= 0 && out[k].slots[j] && out[k].ids[i] === out[k].slots[j]).map(who => ({ who, t: r.t })))))
   const jumps = figures.flatMap((f, j) => {
@@ -92,14 +98,19 @@ if (truth) {
       return { ...r, people: r.people.filter((_, i) => keep[i]), truth: r.truth.filter((_, i) => keep[i]) }
     })
   const test = (name: string, rows: Row[], options: Options = {}, playing?: number[]) => {
-    const r = check(rows, play(rows, options), options.lobby, playing)
+    // A page that reloads opens in the lobby, where whoever is not recognised gets a new identity.
+    const { reload } = options
+    if (reload) options.lobby = t => (t >= reload && t < reload + 20000) || claimingAt(t)
+    const out = play(rows, options)
+    const from = reload ? rows.findIndex(r => r.t >= reload) : 0
+    const r = check(rows.slice(from), out.slice(from), options.lobby, playing)
     if (r.wrong || r.jumps || !r.distinct) process.exitCode = 1
     console.log(name.padEnd(46), JSON.stringify(r))
   }
   test('as recorded', rows)
   test('person 0 leaves 30-70s', without(0, 30000, 70000))
   test('person 1 leaves 30-70s', without(1, 30000, 70000))
-  test('both leave, page reloads', rows.filter(r => r.t < 40000 || r.t > 60000), { reload: 50000 })
+  test('both leave, page reloads', rows.filter(r => r.t < 40000 || r.t > 60000), { reload: 61000 })
   test('person 0 first arrives at 60s', without(0, 0, 60000))
   test('person 1 first arrives at 60s', without(1, 0, 60000))
   test('camera drops 2s of every 6s', rows.filter(r => r.t % 6000 > 2000))
@@ -167,5 +178,8 @@ if (truth) {
     const after = both.map((r, k) => (lobby(r.t) ? r : walk(r, k)))
     test(`stranger ${who} walks through every 15s`, after, { lobby })
     test(`the same, 5 frames a second (${who})`, after.filter((_, i) => i % 3 === 0), { lobby })
+    // The next song, after one in other clothes. Nobody may be taken for someone by their outfit.
+    if (!who) test('next song, in other clothes', both, { lobby, before: walkers[other].rows })
+    if (!who) test('next song, same clothes', both, { lobby, before: rows })
   }
 }

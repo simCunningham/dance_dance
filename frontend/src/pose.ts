@@ -23,15 +23,15 @@ export const getCamera = () =>
 
 export const fullBody = (pose: Pose | null) => !!pose && [1, 2, 7, 8, 11, 12].every(i => pose[i][2] > 0.5)
 
-const STORE = 'danceDancePeople'
-// Everyone seen is remembered this long after the last game, so people who leave and come back, or a
-// reloaded page, keep the same identities and player numbers. After a longer break people may have
-// changed clothes, so it starts afresh.
+const STORE = 'danceDanceFaces'
+// Everyone whose face is known is remembered this long after the last game, so that people keep the
+// same identities and player numbers when the page reloads. What they wore is never saved.
 const KEEP = 3600 * 1000
 let players: Players | undefined
 let stored = 0
 
 function load(count: number) {
+  localStorage.removeItem('danceDancePeople') // an older version saved outfits here
   try {
     const saved = JSON.parse(localStorage.getItem(STORE) ?? 'null')
     if (saved && Date.now() - saved.at < KEEP) return new Players(count, saved.state)
@@ -67,10 +67,8 @@ export async function track(picture: HTMLCanvasElement, count: number, claiming:
   const response = await fetch('/api/people', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg })
   if (!response.ok) throw new Error(`the game server answered ${response.status}`)
   const found: Detection[] = await response.json()
-  if (players?.players !== count) {
-    if (players) store()
-    players = load(count)
-  }
+  players ??= load(count)
+  if (players.players !== count) players.resize(count)
   const { poses, ids, locked } = players.update(found, at, claiming)
   note('frame', { ms: Math.round(performance.now() - at), people: found, ids, slots: [...players.slots], locked: [...players.locked], claiming })
   if (locked >= 0) note('lock', { slot: locked, id: players.slots[locked] })
