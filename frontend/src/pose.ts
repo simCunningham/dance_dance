@@ -3,8 +3,8 @@ import wasmLoaderPath from '@mediapipe/tasks-vision/vision_wasm_internal.js?url'
 import wasmBinaryPath from '@mediapipe/tasks-vision/vision_wasm_internal.wasm?url'
 import type { Point, Pose } from './api'
 
-// Same order as the song's moves: 13 scored joints, then pinky, index finger and thumb per hand.
-const JOINTS = [0, 12, 11, 14, 13, 16, 15, 24, 23, 26, 25, 28, 27, 18, 17, 20, 19, 22, 21]
+// Same order as the song's moves: 13 scored joints, then pinky, index finger and thumb per hand, then the ears.
+const JOINTS = [0, 12, 11, 14, 13, 16, 15, 24, 23, 26, 25, 28, 27, 18, 17, 20, 19, 22, 21, 8, 7]
 
 let camera: Promise<HTMLVideoElement> | undefined
 let tracker: Promise<PoseLandmarker> | undefined

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { COLORS, drawPose, type Moves, type Pose } from './api'
+import { COLORS, drawPose, headOf, type Moves, type Pose } from './api'
 import CamView from './CamView'
 import Wally from './Wally'
 import DelayControl, { useDelay } from './Delay'
@@ -129,7 +129,8 @@ export default function Game({ video: src, title, crop, start, end, moves, membe
       ctx.globalAlpha = moves.e[k][at] ? 0.3 : 0.85
       drawPose(ctx, pose, fw, fh, COLORS[i], moves.min_visibility)
       ctx.fillStyle = COLORS[i]
-      ctx.fillText(names[member], pose[0][0] * fw, pose[0][1] * fh - h / 22)
+      const head = headOf(pose, fw, fh, moves.min_visibility)
+      ctx.fillText(names[member], pose[0][0] * fw, Math.min(pose[0][1] * fh - h / 22, head ? head.y - head.r * 1.15 - h / 80 : Infinity))
     })
   }
 

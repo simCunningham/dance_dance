@@ -38,7 +38,7 @@ cd backend
 - `POST /songs/{id}/extract?dancers=9` re-run extraction
 - `GET /debug/{id}` skeleton drawn over the video, to check tracking by eye
 
-- `GET /songs/{id}/moves?dancers=0,4` the chosen dancers' poses, trimmed to the 13 joints the game scores
+- `GET /songs/{id}/moves?dancers=0,4` the chosen dancers' poses, trimmed to the 13 joints the game scores plus the hands and ears it draws
 - `GET /model` the pose model the browser uses
 - `WS /rooms/{code}?device=...` relays messages between the devices in a room
 

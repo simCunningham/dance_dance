@@ -11,8 +11,8 @@ from pydantic import BaseModel
 
 from . import library
 
-# The 13 scored joints, then each hand's pinky, index finger and thumb for drawing.
-JOINTS = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, 17, 18, 19, 20, 21, 22]
+# The 13 scored joints, then for drawing each hand's pinky, index finger and thumb, and the ears.
+JOINTS = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, 17, 18, 19, 20, 21, 22, 7, 8]
 STATIC = Path(__file__).resolve().parents[1] / "static"
 
 app = FastAPI(title="Dance Dance")

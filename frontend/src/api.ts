@@ -18,6 +18,23 @@ export const getMoves = (song: string, dancers: number[]): Promise<Moves> => jso
 export const joinUrl = (code: string) =>
   `${['localhost', '127.0.0.1'].includes(location.hostname) && __LAN__ ? `${location.protocol}//${__LAN__}:${location.port}` : location.origin}/?room=${code}`
 
+// The head as an oval around the ears (joints 19 and 20), tilted the way the neck leans.
+// Side on, one ear is hidden, so it goes by whichever of the nose and ears can be seen.
+// Its size comes from the torso, or the ears when the dancer bends and the torso looks short.
+export function headOf(pose: Pose, w: number, h: number, min = 0.5) {
+  const both = pose.length > 20 && pose[19][2] >= min && pose[20][2] >= min
+  const seen = both ? [19, 20] : [0, 19, 20].filter(j => pose[j]?.[2] >= min)
+  if (!seen.length || pose[1][2] < min || pose[2][2] < min) return null
+  const mid = (...joints: number[]) => [0, 1].map(k => (joints.reduce((sum, j) => sum + pose[j][k], 0) / joints.length) * (k ? h : w))
+  const neck = mid(1, 2)
+  const [x, y] = mid(...seen)
+  const ears = both ? Math.hypot((pose[19][0] - pose[20][0]) * w, (pose[19][1] - pose[20][1]) * h) : 0
+  const hips = mid(7, 8)
+  const torso = pose[7][2] < min || pose[8][2] < min ? 0 : Math.hypot(neck[0] - hips[0], neck[1] - hips[1])
+  const r = Math.max(torso * 0.22, ears * 0.65) || Math.hypot(x - neck[0], y - neck[1]) * 0.6
+  return { x, y, r, neck, angle: Math.atan2(y - neck[1], x - neck[0]) }
+}
+
 export function drawPose(ctx: CanvasRenderingContext2D, pose: Pose, w: number, h: number, color: string, min = 0.5) {
   ctx.strokeStyle = color
   ctx.lineCap = 'round'
@@ -28,6 +45,26 @@ export function drawPose(ctx: CanvasRenderingContext2D, pose: Pose, w: number, h
     ctx.lineTo(pose[b][0] * w, pose[b][1] * h)
   }
   ctx.stroke()
+  const head = headOf(pose, w, h, min)
+  if (head) {
+    const { x, y, r, neck, angle } = head
+    const long = r * 1.15
+    ctx.beginPath()
+    if (Math.hypot(x - neck[0], y - neck[1]) > long) {
+      ctx.moveTo(neck[0], neck[1])
+      ctx.lineTo(x - Math.cos(angle) * long, y - Math.sin(angle) * long)
+    }
+    ctx.stroke()
+    // Only a light tint inside, so faces still show through.
+    ctx.beginPath()
+    ctx.ellipse(x, y, long, r * 0.9, angle, 0, Math.PI * 2)
+    ctx.save()
+    ctx.fillStyle = color
+    ctx.globalAlpha *= 0.2
+    ctx.fill()
+    ctx.restore()
+    ctx.stroke()
+  }
   if (pose.length < 19) return
   // Joints 13 to 18 are each hand's pinky, index finger and thumb, around the wrists (5 and 6).
   // Hands are drawn finer and filled in, so they read as hands rather than more limbs.
