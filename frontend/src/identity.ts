@@ -17,12 +17,14 @@ export type Saved = { id: number; looks: string[] }
 
 type Look = Float32Array
 type Person = { id: number; gallery: { look: Look; raw: string }[]; frames: number }
-type Track = { id: number; box: Box; look: Look; seen: number; scores: Map<number, number>; clear: { look: Look; raw: string }[] }
+type Track = { id: number; sure: boolean; box: Box; look: Look; seen: number; scores: Map<number, number>; clear: { look: Look; raw: string }[] }
 
 // How alike a track must be to someone's gallery to be recognised as them. On recordings the
 // same person scores about 0.85 and different people about 0.6.
 const SAME = 0.69
 // Someone followed without a break may look this different (an unusual pose) and stay themselves.
+// Someone partly hidden may too: the picture of them is mostly of whoever is in front, so they
+// are matched to whichever missing person fits best, until they are clear enough to be sure.
 const STAY = 0.5
 // Being followed from the last frame counts this much, enough only to break near ties.
 const FOLLOWED = 0.04
@@ -33,11 +35,16 @@ const GALLERY = 32
 const ALIKE = 0.65
 const LINK = 1000 // ms a track survives without a detection
 const CROWDED = 0.15 // share of the smaller box covered by someone else
-const SMOOTH = 0.35
+const COVERED = 0.35 // share of someone's box covered by others before a picture of the one in front is mixed too
+const BLENDED = 0.8 // pictures this alike of two overlapping people are mostly of the same one
+const SWITCHED = 0.08 // how much better someone else must fit before a figure's history is dropped
+const SMOOTH = 0.6
 const REMEMBER = 12 // most people saved
 
 const area = (b: Box) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1])
 const shared = (a: Box, b: Box) => area([Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])])
+// Feet lower in the picture are nearer the camera; when level, the bigger box is.
+const behind = (d: Detection, o: Detection) => (Math.abs(d.box[3] - o.box[3]) > 0.02 ? d.box[3] < o.box[3] : area(d.box) < area(o.box))
 const iou = (a: Box, b: Box) => shared(a, b) / (area(a) + area(b) - shared(a, b) || 1)
 
 function decode(raw: string): Look {
@@ -117,36 +124,46 @@ export class Identities {
 
   // The identity of each detection, or 0 while someone new is still being looked at.
   update(found: Detection[], now: number): number[] {
-    const crowded = found.map((d, i) => found.some((o, k) => k !== i && shared(d.box, o.box) > CROWDED * Math.min(area(d.box), area(o.box))))
-
     const looks = found.map(d => decode(d.look))
+    const overlaps = (d: Detection, o: Detection) => d !== o && shared(d.box, o.box) > CROWDED * Math.min(area(d.box), area(o.box))
+    // Whoever stands behind is partly covered, so their picture shows someone else too. So does the one in front's, if they overlap a lot.
+    const crowded = found.map(d => found.some(o => overlaps(d, o) && (behind(d, o) || shared(d.box, o.box) > COVERED * area(d.box))))
+    // A picture that looks just like the person in front is mostly of them, and says little about who is behind.
+    const blended = found.map((d, i) => found.some((o, k) => overlaps(d, o) && behind(d, o) && alike(looks[i], looks[k]) > BLENDED))
+
     const old = this.tracks.filter(t => now - t.seen < LINK)
     const links = match(found.map((d, i) => old.map(t => {
       const same = alike(looks[i], t.look) - ALIKE
-      return same > 0 ? iou(d.box, t.box) - 0.3 + same : 0
+      return same > 0 ? iou(d.box, t.box) - 0.3 + same * 3 : 0
     })))
     const tracks = found.map((d, i): Track => {
       const before = links[i] >= 0 ? old[links[i]] : undefined
-      return before ? Object.assign(before, { box: d.box, look: looks[i], seen: now }) : { id: 0, box: d.box, look: looks[i], seen: now, scores: new Map(), clear: [] }
+      return before ? Object.assign(before, { box: d.box, look: looks[i], seen: now }) : { id: 0, sure: false, box: d.box, look: looks[i], seen: now, scores: new Map(), clear: [] }
     })
     this.tracks = [...tracks, ...old.filter(t => !tracks.includes(t))]
 
     tracks.forEach((t, i) => {
-      for (const p of this.people) {
-        const s = score(p, looks[i])
-        t.scores.set(p.id, t.scores.has(p.id) ? t.scores.get(p.id)! + (s - t.scores.get(p.id)!) * SMOOTH : s)
-      }
+      // Clearly someone else now: forget the old scores at once instead of fading them out.
+      const raw = this.people.map(p => score(p, looks[i]))
+      const own = this.people.findIndex(p => p.id === t.id)
+      if (own >= 0 && Math.max(...raw) - raw[own] > SWITCHED) t.scores.clear()
+      this.people.forEach((p, k) => {
+        const before = t.scores.get(p.id) ?? raw[k]
+        t.scores.set(p.id, before + (raw[k] - before) * SMOOTH)
+      })
     })
 
     const people = this.people
-    const gain = (t: Track, p: Person) => {
+    const gain = (t: Track, p: Person, hidden: boolean) => {
       const s = t.scores.get(p.id)!
       const follows = t.id === p.id
-      return s > (follows ? STAY : SAME) ? s - STAY + 0.05 + (follows ? FOLLOWED : 0) : 0
+      return s > (hidden || (follows && t.sure) ? STAY : SAME) ? s - STAY + 0.05 + (follows ? FOLLOWED : 0) : 0
     }
-    const picks = match(tracks.map(t => people.map(p => gain(t, p))))
+    const picks = match(tracks.map((t, i) => people.map(p => gain(t, p, crowded[i]) * (blended[i] ? 0.3 : 1))))
     tracks.forEach((t, i) => {
-      t.id = picks[i] >= 0 ? people[picks[i]].id : 0
+      const id = picks[i] >= 0 ? people[picks[i]].id : 0
+      t.sure = id > 0 && (!crowded[i] || (t.sure && t.id === id))
+      t.id = id
       if (crowded[i]) return
       if (!t.id) {
         // Someone bent over at the edge of the shot is no basis for a new identity: wait for a face.
@@ -157,6 +174,7 @@ export class Identities {
         for (const c of t.clear) remember(person, c.look, c.raw)
         this.people = [...this.people, person]
         t.id = person.id
+        t.sure = true
       }
       t.clear = []
       const person = this.people.find(p => p.id === t.id)!

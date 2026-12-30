@@ -71,7 +71,7 @@ export async function track(picture: HTMLCanvasElement, count: number, claiming:
     players = load(count)
   }
   const { poses, ids, locked } = players.update(found, at, claiming)
-  note('frame', { ms: Math.round(performance.now() - at), found: found.map(d => d.pose), ids, slots: [...players.slots], locked: [...players.locked], claiming })
+  note('frame', { ms: Math.round(performance.now() - at), people: found, ids, slots: [...players.slots], locked: [...players.locked], claiming })
   if (locked >= 0) note('lock', { slot: locked, id: players.slots[locked] })
   if (locked >= 0 || Date.now() - stored > 2000) store()
   return poses

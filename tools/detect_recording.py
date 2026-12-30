@@ -1,8 +1,8 @@
 """Finds everyone in a camera recording with the game's own detector (backend/dance/people.py) and
 saves it as people.json next to the recording, for tools/replay.ts to test the identity code on.
-About 15 frames a second are used, like the live game.
+About 15 frames a second are used, like the live game at its best; give another gap in ms for fewer.
 
-    backend/.venv/bin/python tools/detect_recording.py recordings/<name>
+    backend/.venv/bin/python tools/detect_recording.py recordings/<name> [GAP]
 """
 import json
 import sys
@@ -17,10 +17,10 @@ from dance.people import People  # noqa: E402
 GAP = 66
 
 
-def main(folder):
+def main(folder, gap=GAP):
     folder = Path(folder)
     cap = cv2.VideoCapture(str(next(folder.glob("camera.*"))))
-    people, out, batch, last, began = People(), [], [], -GAP, time.time()
+    people, out, batch, last, began = People(), [], [], -gap, time.time()
 
     def flush():
         if batch:
@@ -30,7 +30,7 @@ def main(folder):
 
     while cap.grab():
         t = round(cap.get(cv2.CAP_PROP_POS_MSEC))
-        if t - last < GAP - 5:
+        if t - last < gap - 5:
             continue
         last = t
         batch.append((t, cap.retrieve()[1]))
@@ -42,4 +42,4 @@ def main(folder):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], *map(int, sys.argv[2:3]))

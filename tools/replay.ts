@@ -11,22 +11,25 @@ import type { Detection } from '../frontend/src/identity'
 import { Players, type PlayersState } from '../frontend/src/players'
 
 type Row = { t: number; people: Detection[]; truth: number[] }
-type Entry = { t: number; kind: string; phase?: string; slots?: number[]; claiming?: boolean }
+type Entry = { t: number; kind: string; phase?: string; slots?: number[]; claiming?: boolean; ms?: number; people?: Detection[] }
 
 const folder = process.argv[2]
 const read = (name: string) => (existsSync(join(folder, name)) ? JSON.parse(readFileSync(join(folder, name), 'utf8')) : null)
 const truth: number[][] | null = read('truth.json')
-const rows: Row[] = read('people.json').map((r: Row, i: number) => ({ ...r, truth: truth?.[i] ?? r.people.map(() => -1) }))
 const log: Entry[] = read('log.json') ?? []
+// Everyone found in the video (tools/detect_recording.py), or else what the game itself saw.
+const found: { t: number; people: Detection[] }[] = read('people.json') ?? log.filter(e => e.people).map(e => ({ t: e.t - (e.ms ?? 0), people: e.people! }))
+const rows: Row[] = found.map((r, i) => ({ ...r, truth: truth?.[i] ?? r.people.map(() => -1) }))
 const count = Math.max(1, ...log.map(e => e.slots?.length ?? 1))
-const started = log.find(e => e.kind === 'phase' && e.phase === 'play')?.t ?? Infinity
+const seen = log.filter(e => e.kind === 'frame')
+const claimingAt = (t: number) => (seen.findLast(e => e.t <= t) ?? seen[0])?.claiming ?? false
 const seconds = (t: number) => `${(t / 1000).toFixed(1)}s`
 
 function play(rows: Row[], reloadAt = Infinity) {
   let players = new Players(count)
   return rows.map((r, i) => {
     if (r.t >= reloadAt && rows[i - 1]?.t < reloadAt) players = new Players(count, JSON.parse(JSON.stringify(players.save())) as PlayersState)
-    const { ids } = players.update(r.people, r.t, r.t < started)
+    const { ids } = players.update(r.people, r.t, claimingAt(r.t))
     return { t: r.t, ids, slots: [...players.slots], locked: [...players.locked] }
   })
 }
@@ -82,8 +85,8 @@ if (truth) {
   test('camera drops 2s of every 6s', rows.filter(r => r.t % 6000 > 2000))
   test('slow computer, 5 frames a second', rows.filter((_, i) => i % 3 === 0))
   test('slow computer, 2 frames a second', rows.filter((_, i) => i % 8 === 0))
-  // Everyone trades places in an instant, so following people by position gets it wrong.
-  const jump = (r: Row) => (Math.floor(r.t / 5000) % 2 && r.people.length === 2 ? { ...r, people: r.people.map((p, i) => ({ ...p, box: r.people[1 - i].box })) } : r)
-  test('players trade places every 5s', rows.map(jump))
+  // The picture flips left to right in an instant, so everyone is suddenly somewhere else.
+  const flip = (r: Row) => (Math.floor(r.t / 5000) % 2 ? { ...r, people: r.people.map(p => ({ ...p, box: [1 - p.box[2], p.box[1], 1 - p.box[0], p.box[3]] as Detection['box'] })) } : r)
+  test('everyone jumps across the room every 5s', rows.map(flip))
   test('tape starts at 45s, reload at 80s', rows.filter(r => r.t > 45000), 80000)
 }
