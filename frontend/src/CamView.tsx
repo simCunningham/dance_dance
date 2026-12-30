@@ -1,7 +1,6 @@
-import type { PoseLandmarker } from '@mediapipe/tasks-vision'
 import { useEffect, useRef, useState } from 'react'
 import { COLORS, drawPose, type Pose } from './api'
-import { getCamera, getTracker, track } from './pose'
+import { getCamera, track } from './pose'
 
 type Props = { players: number; claiming?: boolean; onFrame?: (poses: (Pose | null)[], aspect: number) => void }
 
@@ -14,39 +13,57 @@ export default function CamView({ players, claiming = false, onFrame }: Props) {
   useEffect(() => {
     let raf = 0
     let last = -1
+    let busy = false
+    let stopped = false
     let video: HTMLVideoElement | undefined
-    let tracker: PoseLandmarker | undefined
     let poses: (Pose | null)[] = Array(players).fill(null)
-    getCamera()
-      .then(v => {
+    // The picture being looked at. It is shown together with its poses, so figures fit the people.
+    const picture = document.createElement('canvas')
+    getCamera().then(
+      v => {
         video = v
-        setStatus('Loading pose tracking…')
-        return getTracker()
-      })
-      .then(t => {
-        tracker = t
+        if (!stopped) setStatus('Loading player tracking…')
+      },
+      () => !stopped && setStatus('Camera unavailable. Allow camera access and reload.'),
+    )
+    const look = async (video: HTMLVideoElement) => {
+      busy = true
+      last = video.currentTime
+      if (picture.width !== video.videoWidth || picture.height !== video.videoHeight) Object.assign(picture, { width: video.videoWidth, height: video.videoHeight })
+      picture.getContext('2d')!.drawImage(video, 0, 0)
+      try {
+        const next = await track(picture, players, claiming)
+        if (stopped) return
+        poses = next
         setStatus('')
-      })
-      .catch(error => setStatus(video ? `Pose tracking failed: ${error.message}` : 'Camera unavailable. Allow camera access and reload.'))
+      } catch (error) {
+        if (stopped) return
+        poses = Array(players).fill(null)
+        setStatus(`Player tracking stopped: ${(error as Error).message}. Trying again…`)
+        await new Promise(done => setTimeout(done, 1000))
+      }
+      busy = false
+      const c = canvas.current
+      if (!c || stopped) return
+      if (c.width !== picture.width || c.height !== picture.height) Object.assign(c, { width: picture.width, height: picture.height })
+      const ctx = c.getContext('2d')!
+      ctx.save()
+      ctx.scale(-1, 1)
+      ctx.drawImage(picture, -c.width, 0)
+      ctx.restore()
+      ctx.lineWidth = c.width / 100
+      poses.forEach((pose, i) => pose && drawPose(ctx, pose, c.width, c.height, COLORS[i]))
+    }
     const tick = () => {
       raf = requestAnimationFrame(tick)
-      const c = canvas.current
-      if (c && video && video.currentTime !== last) {
-        last = video.currentTime
-        if (tracker) poses = track(tracker, video, players, claiming)
-        if (c.width !== video.videoWidth) Object.assign(c, { width: video.videoWidth, height: video.videoHeight })
-        const ctx = c.getContext('2d')!
-        ctx.save()
-        ctx.scale(-1, 1)
-        ctx.drawImage(video, -c.width, 0)
-        ctx.restore()
-        ctx.lineWidth = c.width / 100
-        poses.forEach((pose, i) => pose && drawPose(ctx, pose, c.width, c.height, COLORS[i]))
-      }
-      frame.current?.(poses, video ? video.videoWidth / video.videoHeight : 1)
+      if (video?.videoWidth && !busy && video.currentTime !== last) look(video)
+      frame.current?.(poses, video?.videoWidth ? video.videoWidth / video.videoHeight : 1)
     }
     tick()
-    return () => cancelAnimationFrame(raf)
+    return () => {
+      stopped = true
+      cancelAnimationFrame(raf)
+    }
   }, [players, claiming])
 
   return (

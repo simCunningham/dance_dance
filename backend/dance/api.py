@@ -4,7 +4,7 @@ from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
 
-from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import BackgroundTasks, Body, FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -114,12 +114,23 @@ async def room(socket: WebSocket, code: str, device: str):
             rooms.pop(code, None)
 
 
-@app.get("/model")
-def model():
-    path = STATIC.parent / "models" / "pose_landmarker_full.task"
-    if not path.exists():
-        raise HTTPException(404, "not found")
-    return FileResponse(path)
+@lru_cache(maxsize=1)
+def finder():
+    from .people import People
+
+    return People()
+
+
+@app.post("/people")
+def people(image: bytes = Body(media_type="image/jpeg", max_length=4_000_000)):
+    # Everyone in one camera frame: their pose, and how they look (see people.py).
+    import cv2
+    import numpy as np
+
+    frame = cv2.imdecode(np.frombuffer(image, np.uint8), cv2.IMREAD_COLOR) if image else None
+    if frame is None:
+        raise HTTPException(400, "not an image")
+    return finder()([frame])[0]
 
 
 @app.post("/songs/upload", status_code=202)

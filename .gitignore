@@ -9,3 +9,4 @@ songs/*/scan.pkl
 node_modules/
 dist/
 recordings/
+tools/.replay.cjs

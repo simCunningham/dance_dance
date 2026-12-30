@@ -20,7 +20,7 @@ python3.13 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 ```
 
-Models download on first run: YOLO segmentation and the MediaPipe pose model to `backend/models/`, DINOv2 to the Hugging Face cache. YouTube downloads use a bundled ffmpeg, and Node.js if installed, so nothing else is needed.
+Models download on first run: YOLO segmentation and the MediaPipe pose model to `backend/models/`, DINOv2 and OSNet to the Hugging Face cache. YouTube downloads use a bundled ffmpeg, and Node.js if installed, so nothing else is needed.
 
 ## Run the API
 
@@ -39,7 +39,8 @@ cd backend
 - `GET /debug/{id}` skeleton drawn over the video, to check tracking by eye
 
 - `GET /songs/{id}/moves?dancers=0,4` the chosen dancers' poses, trimmed to the 13 joints the game scores plus the hands and ears it draws
-- `GET /model` the pose model the browser uses
+- `POST /people` everyone in one camera picture (JPEG body): pose, box and look
+- `POST /recordings` saves a camera recording to `recordings/`
 - `WS /rooms/{code}?device=...` relays messages between the devices in a room
 
 ## Play the game
@@ -54,7 +55,7 @@ npm run dev
 
 Open http://localhost:5173.
 
-1. The host picks a song. Choose how many players share this camera (1 to 4) and pick a member for each, on the reference frame or the name buttons. Players stand in order from left to right.
+1. The host picks a song. Choose how many players share this camera (1 to 4) and pick a member for each, on the reference frame or the name buttons. Each player in turn holds a hand above their head to lock in their player number, and keeps it wherever they move.
 2. The camera check shows when everyone is in full view. Press Start.
 3. The video plays with each player's member outlined. Every second each player gets Perfect, Good, OK or Miss from how closely their arms and legs match the member's, and combos add bonus points. Moments when the member is hidden are not scored.
 4. The results show scores, rating counts, a timeline of the song and each member's best score on this browser.
@@ -128,3 +129,14 @@ cd backend
 ```
 
 Current: What Is Love 98.9%, TT 94.6%, This Is For 93.9%, Fancy 89.8% (94.4% overall). It's about 96% when gaps under a second are bridged, which the choreography output does.
+
+## Who is who on camera
+
+The game server finds everyone in each camera picture (`backend/dance/people.py`) and describes how they look (`reid.py`). `frontend/src/identity.ts` gives each person a lasting identity from their looks, not their position, and `players.ts` ties identities to player numbers when a hand is raised in the lobby. People seen are remembered in the browser's local storage for 12 hours. Camera pictures only go to this server and are not kept unless you record.
+
+**Record camera** saves a session to `recordings/<date_time>/` (not in git). After changing any tracking code, run every recording through it:
+
+    tools/replay.sh
+    backend/.venv/bin/python tools/review.py recordings/<name> sheet.jpg 0:150:3
+
+The first prints mix-ups and identities, the second draws identities on the tape to check by eye.

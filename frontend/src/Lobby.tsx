@@ -135,7 +135,7 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
             if (now.next !== lock.next || hold !== lock.hold) setLock({ next: now.next, hold })
           }} />
           <p className={visible >= members.length ? 'ok' : 'warn'}>
-            {visible} of {members.length} {members.length > 1 ? 'players' : 'player'} in full view. Stand back until your head and feet both show.
+            {visible} of {members.length} {members.length > 1 ? 'players' : 'player'} in full view.{visible < members.length && ' Stand back until your head and feet both show.'}
           </p>
           {lock.next >= 0 && lock.next < members.length ? (
             <p className="lock" style={{ color: COLORS[lock.next] }}>
@@ -144,7 +144,7 @@ export default function Lobby({ song, songs, onSong, members, setMembers, others
             </p>
           ) : (
             <p className="lock ok">
-              Everyone is locked in. The game follows each of you the whole song, even when you cross.
+              Everyone is locked in.
               <button onClick={resetLocks}>Redo</button>
             </p>
           )}
