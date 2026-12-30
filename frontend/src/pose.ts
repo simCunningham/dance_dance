@@ -2,6 +2,7 @@ import { PoseLandmarker } from '@mediapipe/tasks-vision'
 import wasmLoaderPath from '@mediapipe/tasks-vision/vision_wasm_internal.js?url'
 import wasmBinaryPath from '@mediapipe/tasks-vision/vision_wasm_internal.wasm?url'
 import type { Point, Pose } from './api'
+import { note } from './record'
 
 // Same order as the song's moves: 13 scored joints, then pinky, index finger and thumb per hand, then the ears.
 const JOINTS = [0, 12, 11, 14, 13, 16, 15, 24, 23, 26, 25, 28, 27, 18, 17, 20, 19, 22, 21, 8, 7]
@@ -191,7 +192,10 @@ export function track(landmarker: PoseLandmarker, video: HTMLVideoElement, playe
   const { slots } = state
   const found = distinct(landmarker.detectForVideo(video, now).landmarks.map(l => JOINTS.map(j => [1 - l[j].x, l[j].y, l[j].visibility ?? 0] as Point)))
   record(now, found)
-  if (!found.length) return slots.map(() => null)
+  if (!found.length) {
+    note('frame', { found: [], pick: slots.map(() => -1), locked: [...state.locked], claiming })
+    return slots.map(() => null)
+  }
   const img = frame(video)
   const xs = found.map(centre)
   const looks = found.map(pose => lookOf(pose, img))
@@ -252,6 +256,9 @@ export function track(landmarker: PoseLandmarker, video: HTMLVideoElement, playe
       }
     } else state.raise = null
   }
+
+  note('frame', { found: found.map(p => p.map(q => q.map(v => Math.round(v * 1000) / 1000))), pick, locked: [...state.locked], claiming })
+  if (fresh.size) note('lock', { slot: [...fresh][0], x: xs[pick[[...fresh][0]]] })
 
   return slots.map((slot, j) => {
     const i = pick[j]

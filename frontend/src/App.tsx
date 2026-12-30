@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { cropOf, getMoves, getSongs, videoUrl, type Moves, type Song } from './api'
 import Game, { type Clock } from './Game'
 import Lobby from './Lobby'
+import Recorder from './Recorder'
 import Results from './Results'
+import { note } from './record'
 import { DEVICE, newCode, useRoom, type Phase } from './room'
 import type { Tally } from './score'
 
@@ -29,6 +31,7 @@ export default function App() {
     setPhase(state.phase)
   })
   const song = songs?.find(s => s.id === songId)
+  useEffect(() => note('phase', { phase, song: songId, members }), [phase, songId, members.join()])
   const ready = members.every(m => m >= 0)
   const latest = useRef({ members, tallies, phase, host, songId, round })
   latest.current = { members, tallies, phase, host, songId, round }
@@ -93,6 +96,14 @@ export default function App() {
     setPhase('lobby')
   }
 
+  return (
+    <>
+      {screen(song, songs)}
+      <Recorder />
+    </>
+  )
+
+  function screen(song: Song, songs: Song[]) {
   if (phase === 'play' && moves)
     return <Game key={`${song.id}:${moves.t.length}:${members.join()}:${round}`} video={videoUrl(song.id)} title={song.title} crop={cropOf(song)} start={song.start ?? 0} end={song.end} moves={moves} members={members} names={song.names} host={host} clock={clock} others={others} onTallies={setTallies} onEnd={() => setPhase('results')} onRestart={restart} />
   if (phase === 'results')
@@ -103,4 +114,5 @@ export default function App() {
       setHost(false)
     }} />
   )
+  }
 }

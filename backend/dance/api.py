@@ -14,6 +14,7 @@ from . import library
 # The 13 scored joints, then for drawing each hand's pinky, index finger and thumb, and the ears.
 JOINTS = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, 17, 18, 19, 20, 21, 22, 7, 8]
 STATIC = Path(__file__).resolve().parents[1] / "static"
+RECORDINGS = Path(__file__).resolve().parents[2] / "recordings"
 
 app = FastAPI(title="Dance Dance")
 rooms = defaultdict(dict)
@@ -147,6 +148,26 @@ def reextract(song_id: str, background: BackgroundTasks, dancers: int | None = N
     song = library.write_song(song_id, status="queued", **({"dancers": dancers} if dancers else {}))
     background.add_task(library.process, song_id)
     return song
+
+
+@app.post("/recordings", status_code=201)
+def save_recording(video: UploadFile = File(...), log: UploadFile = File(...)):
+    # Camera recordings from the game, kept on this machine to replay and test player tracking.
+    from datetime import datetime
+    name = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    path = RECORDINGS / name
+    path.mkdir(parents=True, exist_ok=True)
+    suffix = ".mp4" if "mp4" in (video.content_type or "") else ".webm"
+    with open(path / f"camera{suffix}", "wb") as out:
+        shutil.copyfileobj(video.file, out)
+    with open(path / "log.json", "wb") as out:
+        shutil.copyfileobj(log.file, out)
+    return {"name": name, "path": str(path)}
+
+
+@app.get("/recordings")
+def recordings():
+    return sorted((p.name for p in RECORDINGS.iterdir() if p.is_dir()), reverse=True) if RECORDINGS.exists() else []
 
 
 @app.get("/debug/{song_id}")

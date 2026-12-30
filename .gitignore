@@ -8,3 +8,4 @@ songs/*/choreography.json
 songs/*/scan.pkl
 node_modules/
 dist/
+recordings/

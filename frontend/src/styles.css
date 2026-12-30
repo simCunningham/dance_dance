@@ -137,3 +137,6 @@ p.start { background: var(--stage); font-size: 1.1rem; color: var(--mute); borde
 .lock { position: relative; font-size: 0.9rem; font-weight: 600; padding-bottom: 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .lock i { position: absolute; left: 0; bottom: 0; height: 3px; border-radius: 2px; transition: width 0.1s; }
 .lock button { height: 26px; padding: 0 10px; font-size: 0.8rem; background: var(--panel); }
+.recorder { position: fixed; right: 12px; bottom: 12px; z-index: 50; display: flex; gap: 8px; align-items: center; font-size: 0.8rem; color: var(--mute); }
+.recorder .rec { height: 30px; padding: 0 12px; font-size: 0.8rem; background: var(--panel); }
+.recorder .rec.on { color: #ff5a5a; border-color: #ff5a5a; }
