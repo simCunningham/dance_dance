@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { COLORS, drawPose, type Moves, type Pose } from './api'
 import CamView from './CamView'
+import Wally from './Wally'
 import DelayControl, { useDelay } from './Delay'
 import type { Player } from './room'
 import { DelayFinder, RATINGS, Scorer, frameAt, type Tally } from './score'
@@ -174,7 +175,7 @@ export default function Game({ video: src, title, crop, start, end, moves, membe
           </li>
         ))}
       </ol>
-      {wally && <img className="wally" src="/wally.webp" alt="Wally the dog dancing" />}
+      {wally && <Wally video={video} />}
       </div>
       <CamView players={members.length} onFrame={frame} />
       <div className="me">
